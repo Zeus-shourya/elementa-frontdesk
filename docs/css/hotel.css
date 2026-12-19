@@ -244,7 +244,9 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 .lock .card { width: min(420px, 100%); background: #fff; border: 1px solid var(--line); border-radius: 28px; padding: 30px 28px; text-align: center; box-shadow: var(--shadow); }
 .lock img { height: 54px; width: auto; margin: 0 auto 16px; }
 .lock h1 { font-size: 30px; margin-bottom: 6px; }
-.lock input { width: 100%; height: 56px; text-align: center; font-size: 26px; letter-spacing: .5em; border-radius: 16px; border: 1px solid #E3D7C5; margin: 16px 0 10px; }
+.lock input { width: 100%; height: 52px; text-align: center; font-size: 18px; border-radius: 16px; border: 1px solid #E3D7C5; margin: 8px 0 4px; }
+.lock input[type=password] { letter-spacing: .2em; }
+.lock p { margin-bottom: 10px; }
 .lock input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(216,178,109,.25); }
 
 /* reports */

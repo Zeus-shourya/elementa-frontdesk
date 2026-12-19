@@ -698,9 +698,10 @@ window.APP = (() => {
           <p class="hint">Fill the system with made-up bookings to try it or show it. Remove them before real use.</p>
           <div class="acts"><button class="btn sm" type="button" data-sample${sampleN ? ' disabled' : ''}>Load sample bookings</button><button class="btn sm" type="button" data-clearsample${sampleN ? '' : ' disabled'}>Remove ${sampleN || ''} sample bookings</button>
             <button class="btn sm red" type="button" data-wipe>Clear all data</button></div></div>
-        <div class="panel"><div class="panel-head"><h2>Lock</h2></div>
-          <div class="fg" style="grid-template-columns:1fr 1fr"><label class="f"><span>New PIN (4–8 digits)</span><input type="password" inputmode="numeric" data-pin1 autocomplete="new-password"></label><label class="f"><span>Repeat PIN</span><input type="password" inputmode="numeric" data-pin2 autocomplete="new-password"></label></div>
-          <label class="row" style="margin-top:12px;font-size:14px"><input type="checkbox" data-askpin${S0.askPin ? ' checked' : ''}> Ask for the PIN every time the front desk is opened</label>
+        <div class="panel"><div class="panel-head"><h2>Login</h2><span class="muted small">ID: ${esc(S0.loginId)}</span></div>
+          <div class="fg" style="grid-template-columns:1fr 1fr"><label class="f"><span>Current password</span><input type="password" data-pw0 autocomplete="current-password"></label><label class="f"><span>Login ID</span><input data-lid value="${esc(S0.loginId)}" autocomplete="username"></label>
+            <label class="f"><span>New password <i>6+ characters</i></span><input type="password" data-pin1 autocomplete="new-password"></label><label class="f"><span>Repeat new password</span><input type="password" data-pin2 autocomplete="new-password"></label></div>
+          <label class="row" style="margin-top:12px;font-size:14px"><input type="checkbox" data-askpin${S0.askPin ? ' checked' : ''}> Ask for the login every time the front desk is opened</label>
           <div class="row" style="margin-top:12px"><span class="spacer"></span><button class="btn gold sm" type="button" data-savepin>${I('lock')} Save</button></div>
           <div class="sect">Recent activity</div>
           <div style="max-height:320px;overflow:auto">${s.log.slice(0, 60).map(l => `<div class="mini"><div class="t"><small>${when(l.at)}</small> ${esc(l.what)}</div></div>`).join('') || '<div class="empty">Nothing yet.</div>'}</div></div>
@@ -722,8 +723,16 @@ window.APP = (() => {
     $('[data-clearsample]', V).onclick = () => { if (confirm('Remove all sample bookings?')) { const n = H.clearSample(); toast(`${n} sample bookings removed`); settings(); } };
     $('[data-wipe]', V).onclick = async () => { if (prompt('This deletes every booking, guest and payment on this computer. Type DELETE to confirm.') === 'DELETE') { await H.wipe(); toast('All data cleared'); route(); } };
     $('[data-savepin]', V).onclick = async () => {
-      const a = $('[data-pin1]', V).value, b = $('[data-pin2]', V).value;
-      try { if (a || b) { if (a !== b) throw new Error('The two PINs are different.'); await H.setPin(a); } H.saveSettings({ askPin: $('[data-askpin]', V).checked }); toast(a ? 'New PIN saved' : 'Saved'); } catch (err) { toast(err.message, 'bad'); }
+      const a = $('[data-pin1]', V).value, b = $('[data-pin2]', V).value, id = $('[data-lid]', V).value, cur = $('[data-pw0]', V).value;
+      try {
+        if (a || b || id.trim().toLowerCase() !== S0.loginId) {
+          if (!(await H.loginOk(S0.loginId, cur))) throw new Error('The current password is wrong.');
+          if (!a) throw new Error('Type the new password (it can be the same as now).');
+          if (a !== b) throw new Error('The two new passwords are different.');
+          await H.setLogin(id, a);
+        }
+        H.saveSettings({ askPin: $('[data-askpin]', V).checked }); toast(a ? 'Login changed' : 'Saved'); settings();
+      } catch (err) { toast(err.message, 'bad'); }
     };
   }
 
@@ -732,25 +741,19 @@ window.APP = (() => {
      ===================================================================== */
   function lock(first) {
     const L = $('#lock');
-    const setup = !SET().pinHash;
-    L.innerHTML = `<div class="card"><img src="img/elementa-logo.png" alt="Elementa Farms"><h1>Front <em>desk</em></h1>
-      <p class="muted">${setup ? 'Choose a PIN for the reception (4 to 8 digits). You will need it to open the front desk.' : 'Enter the reception PIN.'}</p>
-      <input type="password" inputmode="numeric" maxlength="8" data-p1 aria-label="PIN" autocomplete="${setup ? 'new-password' : 'current-password'}">
-      ${setup ? '<input type="password" inputmode="numeric" maxlength="8" data-p2 aria-label="Repeat PIN" placeholder="repeat" style="letter-spacing:.3em;font-size:20px">' : ''}
-      <div class="err"></div><button class="btn gold" type="button" data-unlock style="width:100%;margin-top:6px">${I('lock')} ${setup ? 'Set PIN and open' : 'Open'}</button></div>`;
+    L.innerHTML = `<form class="card" autocomplete="on"><img src="img/elementa-logo.png" alt="Elementa Farms"><h1>Front <em>desk</em></h1>
+      <p class="muted">Reception login</p>
+      <input class="lg" name="username" data-p0 aria-label="Login ID" placeholder="Login ID" autocomplete="username" autocapitalize="none" spellcheck="false">
+      <input class="lg" type="password" name="password" data-p1 aria-label="Password" placeholder="Password" autocomplete="current-password">
+      <div class="err"></div><button class="btn gold" type="submit" style="width:100%;margin-top:6px">${I('lock')} Open front desk</button></form>`;
     L.hidden = false;
-    const p1 = $('[data-p1]', L), p2 = $('[data-p2]', L), err = $('.err', L);
-    setTimeout(() => p1.focus(), 50);
+    const p0 = $('[data-p0]', L), p1 = $('[data-p1]', L), err = $('.err', L);
+    setTimeout(() => p0.focus(), 50);
     const go = async () => {
-      if (setup) {
-        if (!/^\d{4,8}$/.test(p1.value)) { err.textContent = 'Use 4 to 8 digits.'; return; }
-        if (p1.value !== p2.value) { err.textContent = 'The two PINs are different.'; return; }
-        await H.setPin(p1.value);
-      } else if (!(await H.pinOk(p1.value))) { err.textContent = 'Wrong PIN.'; p1.value = ''; p1.focus(); return; }
+      if (!(await H.loginOk(p0.value, p1.value))) { err.textContent = 'Wrong ID or password.'; p1.value = ''; p1.focus(); return; }
       L.hidden = true; L.innerHTML = ''; if (first) route();
     };
-    $('[data-unlock]', L).onclick = go;
-    L.onkeydown = e => { if (e.key === 'Enter') go(); };
+    $('form', L).onsubmit = e => { e.preventDefault(); go(); };
   }
 
   /* =====================================================================
@@ -794,7 +797,7 @@ window.APP = (() => {
     await H.load();
     H.on(() => { if (view !== 'settings') render(); else notice(); });
     tick(); setInterval(() => { tick(); if (view === 'rooms' && modal.hidden) board(); }, 30000);
-    if (!SET().pinHash || SET().askPin) lock(true); else route();
+    if (SET().askPin) lock(true); else route();
   }
   start().catch(err => { document.body.innerHTML = `<p style="padding:40px;font:16px system-ui">The front desk could not open its storage on this browser (${esc(err.message)}). Use Chrome or Edge, not a private window.</p>`; });
 

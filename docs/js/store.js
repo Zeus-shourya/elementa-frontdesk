@@ -22,7 +22,8 @@ window.H = (() => {
     methods: ['Cash', 'UPI', 'Card', 'Bank transfer', 'Paid on booking site'],
     idTypes: ['Aadhaar', 'Driving licence', 'Passport', 'Voter ID', 'PAN', 'Other'],
     extras: ['Extra bed', 'Food & drinks', 'Laundry', 'Early check-in', 'Late check-out', 'Room service', 'Damage', 'Other'],
-    pinHash: '', askPin: true, rev: 2,
+    // reception login: ID + password; only the SHA-256 of 'ef-hotel:<id>:<password>' is kept (default given to the user 2026-12-19)
+    loginId: 'reception', passHash: '3d3becaad5b21deef10e17676d1a436e78e19af709e60e4363bca78d45d258ac', askPin: true, rev: 2,
   };
   const blank = () => ({ v: VERSION, settings: clone(DEFAULT_SETTINGS), rooms: clone(DEFAULT_ROOMS), bookings: [], house: {}, log: [], seq: 0, backupAt: 0, createdAt: Date.now() });
 
@@ -294,12 +295,17 @@ window.H = (() => {
   }
 
   /* ---------- PIN ---------- */
-  async function hash(pin) {
-    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ef-hotel:' + pin));
+  async function hash(s) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ef-hotel:' + s));
     return [...new Uint8Array(buf)].map(x => x.toString(16).padStart(2, '0')).join('');
   }
-  async function setPin(pin) { check(/^\d{4,8}$/.test(pin), 'Use 4 to 8 digits.'); S.settings.pinHash = await hash(pin); save('Reception PIN set'); await flush(); }
-  async function pinOk(pin) { return !!S.settings.pinHash && (await hash(pin)) === S.settings.pinHash; }
+  const idKey = id => String(id || '').trim().toLowerCase();
+  async function setLogin(id, pass) {
+    check(/^[a-z0-9._-]{3,30}$/.test(idKey(id)), 'The ID needs 3 to 30 letters or numbers.');
+    check(String(pass).length >= 6, 'Use at least 6 characters for the password.');
+    S.settings.loginId = idKey(id); S.settings.passHash = await hash(idKey(id) + ':' + pass); save('Reception login changed'); await flush();
+  }
+  async function loginOk(id, pass) { return idKey(id) === S.settings.loginId && (await hash(idKey(id) + ':' + pass)) === S.settings.passHash; }
 
   /* ---------- backup ---------- */
   function exportJson() { S.backupAt = Date.now(); save('Backup downloaded'); return JSON.stringify({ app: 'elementa-hotel', at: new Date().toISOString(), state: S }, null, 1); }
@@ -310,7 +316,7 @@ window.H = (() => {
     await idbPut('snap-before-restore-' + Date.now(), clone(S));
     S = st; migrate(); save(`Restored a backup file (${st.bookings.length} bookings)`); await flush();
   }
-  async function wipe() { const pin = S.settings.pinHash; S = blank(); S.settings.pinHash = pin; save('All data cleared'); await flush(); }
+  async function wipe() { const { loginId, passHash } = S.settings; S = blank(); Object.assign(S.settings, { loginId, passHash }); save('All data cleared'); await flush(); }
 
   /* ---------- sample data (for showing the system; removable) ---------- */
   function sample() {
@@ -409,7 +415,7 @@ window.H = (() => {
     today, addDays, nights, dayList, parse, iso, fmt, fmtW, fmtL, time12, inr, digits, uid,
     rooms, room, typeOf, booking, forRoom, STATUS, ACTIVE, clash, freeRooms, roomState, blockOf, bill,
     createBooking, updateBooking, checkIn, checkOut, cancel, addPayment, refund, removePayment, addExtra, removeExtra, setDiscount,
-    markClean, block, unblock, saveSettings, saveRooms, setPin, pinOk, exportJson, importJson, wipe, sample, clearSample, report,
+    markClean, block, unblock, saveSettings, saveRooms, setLogin, loginOk, exportJson, importJson, wipe, sample, clearSample, report,
     settings: set,
   };
 })();

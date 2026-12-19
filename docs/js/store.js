@@ -15,14 +15,14 @@ window.H = (() => {
     hotel: { name: 'Elementa Farms', address: 'Murthal Road, opp. ASR CNG Filling Station, Rajiv Gandhi Colony, Sonipat, Haryana 131001',
              phone: '+91 91387 40110', email: 'sales@elementafarms.com', gstin: '' },
     types: { sd: { name: 'Super Deluxe', rate: 4999, note: 'Jacuzzi' }, dx: { name: 'Deluxe', rate: 3999, note: '' } },
-    checkTime: '12:00',        // check-in and check-out
+    checkTime: '11:00',        // check-in and check-out (user, 2026-12-19; was 12 PM)
     graceMin: 30,              // minutes after check-out time before a room shows "Late check-out"
     tax: { mode: 'none', rate: 5 },   // none | extra | included (rate in %)
     sources: ['Walk-in', 'Phone call', 'WhatsApp', 'Website', 'MakeMyTrip / Goibibo', 'Booking.com', 'Agoda', 'Airbnb', 'Corporate', 'Banquet guest', 'Other'],
     methods: ['Cash', 'UPI', 'Card', 'Bank transfer', 'Paid on booking site'],
     idTypes: ['Aadhaar', 'Driving licence', 'Passport', 'Voter ID', 'PAN', 'Other'],
     extras: ['Extra bed', 'Food & drinks', 'Laundry', 'Early check-in', 'Late check-out', 'Room service', 'Damage', 'Other'],
-    pinHash: '', askPin: true,
+    pinHash: '', askPin: true, rev: 2,
   };
   const blank = () => ({ v: VERSION, settings: clone(DEFAULT_SETTINGS), rooms: clone(DEFAULT_ROOMS), bookings: [], house: {}, log: [], seq: 0, backupAt: 0, createdAt: Date.now() });
 
@@ -79,10 +79,11 @@ window.H = (() => {
     return S;
   }
   function migrate() {
-    const d = DEFAULT_SETTINGS;
+    const d = DEFAULT_SETTINGS, savedRev = (S.settings && S.settings.rev) || 0;
     S.settings = Object.assign(clone(d), S.settings || {});
     for (const k of ['hotel', 'tax']) S.settings[k] = Object.assign(clone(d[k]), S.settings[k] || {});
     for (const t of Object.keys(d.types)) S.settings.types[t] = Object.assign(clone(d.types[t]), (S.settings.types || {})[t] || {});
+    if (savedRev < 2) { S.settings.checkTime = '11:00'; S.settings.rev = 2; }   // one-time move from 12 PM to 11 AM (2026-12-19)
     S.house = S.house || {}; S.log = S.log || []; S.bookings = S.bookings || []; S.rooms = S.rooms && S.rooms.length ? S.rooms : clone(DEFAULT_ROOMS);
   }
   function save(what) {

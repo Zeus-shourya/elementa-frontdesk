@@ -1,7 +1,9 @@
 # Elementa Farms · Front Desk
 
 Reception system for Elementa Farms' 12 rooms (2 Super Deluxe with jacuzzi, 10 Deluxe).
-Check-in and check-out are both at 12 PM.
+Check-in and check-out are both at 11 AM (changeable in Settings).
+
+Live at https://zeus-shourya.github.io/elementa-frontdesk/ (repo Zeus-shourya/elementa-frontdesk, Pages from main /docs).
 
 ## Open it
 
@@ -14,7 +16,7 @@ Check-in and check-out are both at 12 PM.
 
 | Screen | |
 |---|---|
-| Rooms | One box per room, coloured by status: Free, Arriving, In house, Leaving today, Late check-out (red, after 12 PM + 30 min), Cleaning, Blocked. Side lists: arrivals, departures, guests who did not arrive, rooms to clean. Any date can be viewed. |
+| Rooms | One box per room, coloured by status: Free, Arriving, In house, Leaving today, Late check-out (red, 30 min after 11 AM), Cleaning, Blocked. Side lists: arrivals, departures, guests who did not arrive, rooms to clean. Any date can be viewed. |
 | Calendar | Rooms down the side, 2 weeks or a month across; each stay is a bar. Click an empty square to book it. |
 | Bookings | Search by name, mobile, room, booking ID or ID number; filters for upcoming, arriving today, in house, balance due, checked out, cancelled. |
 | Guests | Every guest grouped by mobile number: details, ID proof, stays, nights, money paid, balance. Returning guests are filled in automatically when their number is typed. |
@@ -29,7 +31,7 @@ sent on WhatsApp from the booking.
 ## Rules built in
 
 - A room can't be booked twice for the same night, or while it is blocked.
-- A stay from 19 Dec to 21 Dec is 2 nights (19 Dec 12 PM to 21 Dec 12 PM).
+- A stay from 19 Dec to 21 Dec is 2 nights (19 Dec 11 AM to 21 Dec 11 AM).
 - Leaving early: the bill is for the nights stayed, at least one.
 - Arriving a day late: the stay is charged from the day of check-in.
 - Check-in needs a photo ID number.

@@ -712,7 +712,7 @@ window.APP = (() => {
     $('[data-saverates]', V).onclick = () => guard(() => {
       const types = JSON.parse(JSON.stringify(S0.types)); $$('[data-rate]', V).forEach(i => { types[i.dataset.rate].rate = Math.max(0, Math.round(+i.value || 0)); });
       const hotel = Object.assign({}, S0.hotel); $$('[data-hotel]', V).forEach(i => { hotel[i.dataset.hotel] = i.value.trim(); });
-      H.saveSettings({ types, hotel, checkTime: $('[data-set=checkTime]', V).value || '12:00', graceMin: Math.max(0, +$('[data-set=graceMin]', V).value || 0),
+      H.saveSettings({ types, hotel, checkTime: $('[data-set=checkTime]', V).value || '11:00', graceMin: Math.max(0, +$('[data-set=graceMin]', V).value || 0),
         tax: { mode: $('[data-tax=mode]', V).value, rate: Math.max(0, +$('[data-tax=rate]', V).value || 0) } });
       tick(); toast('Saved');
     });

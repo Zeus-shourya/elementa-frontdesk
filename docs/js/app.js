@@ -698,9 +698,9 @@ window.APP = (() => {
           <p class="hint">Fill the system with made-up bookings to try it or show it. Remove them before real use.</p>
           <div class="acts"><button class="btn sm" type="button" data-sample${sampleN ? ' disabled' : ''}>Load sample bookings</button><button class="btn sm" type="button" data-clearsample${sampleN ? '' : ' disabled'}>Remove ${sampleN || ''} sample bookings</button>
             <button class="btn sm red" type="button" data-wipe>Clear all data</button></div></div>
-        <div class="panel"><div class="panel-head"><h2>Login</h2><span class="muted small">ID: ${esc(S0.loginId)}</span></div>
-          <div class="fg" style="grid-template-columns:1fr 1fr"><label class="f"><span>Current password</span><input type="password" data-pw0 autocomplete="current-password"></label><label class="f"><span>Login ID</span><input data-lid value="${esc(S0.loginId)}" autocomplete="username"></label>
-            <label class="f"><span>New password <i>6+ characters</i></span><input type="password" data-pin1 autocomplete="new-password"></label><label class="f"><span>Repeat new password</span><input type="password" data-pin2 autocomplete="new-password"></label></div>
+        <div class="panel"><div class="panel-head"><h2>Login</h2><span class="muted small">ID: ${esc(S0.loginId.toUpperCase())}</span></div>
+          <div class="fg" style="grid-template-columns:1fr 1fr"><label class="f"><span>Current password</span><input type="password" data-pw0 autocomplete="current-password"></label><label class="f"><span>Login ID</span><input data-lid value="${esc(S0.loginId.toUpperCase())}" autocomplete="username"></label>
+            <label class="f"><span>New password <i>4+ characters</i></span><input type="password" data-pin1 autocomplete="new-password"></label><label class="f"><span>Repeat new password</span><input type="password" data-pin2 autocomplete="new-password"></label></div>
           <label class="row" style="margin-top:12px;font-size:14px"><input type="checkbox" data-askpin${S0.askPin ? ' checked' : ''}> Ask for the login every time the front desk is opened</label>
           <div class="row" style="margin-top:12px"><span class="spacer"></span><button class="btn gold sm" type="button" data-savepin>${I('lock')} Save</button></div>
           <div class="sect">Recent activity</div>

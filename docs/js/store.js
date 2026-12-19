@@ -23,7 +23,7 @@ window.H = (() => {
     idTypes: ['Aadhaar', 'Driving licence', 'Passport', 'Voter ID', 'PAN', 'Other'],
     extras: ['Extra bed', 'Food & drinks', 'Laundry', 'Early check-in', 'Late check-out', 'Room service', 'Damage', 'Other'],
     // reception login: ID + password; only the SHA-256 of 'ef-hotel:<id>:<password>' is kept (default given to the user 2026-12-19)
-    loginId: 'reception', passHash: '3d3becaad5b21deef10e17676d1a436e78e19af709e60e4363bca78d45d258ac', askPin: true, rev: 2,
+    loginId: 'front desk', passHash: '482d9ec919038395404e85e9f1cbdecb85c2c473abc87d6e98b2c7cc1f5e7555', askPin: true, rev: 3,   // ID FRONT DESK (any case), password set by the user 2026-12-19
   };
   const blank = () => ({ v: VERSION, settings: clone(DEFAULT_SETTINGS), rooms: clone(DEFAULT_ROOMS), bookings: [], house: {}, log: [], seq: 0, backupAt: 0, createdAt: Date.now() });
 
@@ -85,6 +85,10 @@ window.H = (() => {
     for (const k of ['hotel', 'tax']) S.settings[k] = Object.assign(clone(d[k]), S.settings[k] || {});
     for (const t of Object.keys(d.types)) S.settings.types[t] = Object.assign(clone(d.types[t]), (S.settings.types || {})[t] || {});
     if (savedRev < 2) { S.settings.checkTime = '11:00'; S.settings.rev = 2; }   // one-time move from 12 PM to 11 AM (2026-12-19)
+    if (savedRev < 3) {                                                          // the first default login is replaced, unless someone already changed it
+      if (!S.settings.passHash || S.settings.passHash === '3d3becaad5b21deef10e17676d1a436e78e19af709e60e4363bca78d45d258ac') Object.assign(S.settings, { loginId: d.loginId, passHash: d.passHash });
+      S.settings.rev = 3;
+    }
     S.house = S.house || {}; S.log = S.log || []; S.bookings = S.bookings || []; S.rooms = S.rooms && S.rooms.length ? S.rooms : clone(DEFAULT_ROOMS);
   }
   function save(what) {
@@ -299,10 +303,10 @@ window.H = (() => {
     const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ef-hotel:' + s));
     return [...new Uint8Array(buf)].map(x => x.toString(16).padStart(2, '0')).join('');
   }
-  const idKey = id => String(id || '').trim().toLowerCase();
+  const idKey = id => String(id || '').trim().replace(/\s+/g, ' ').toLowerCase();
   async function setLogin(id, pass) {
-    check(/^[a-z0-9._-]{3,30}$/.test(idKey(id)), 'The ID needs 3 to 30 letters or numbers.');
-    check(String(pass).length >= 6, 'Use at least 6 characters for the password.');
+    check(/^[a-z0-9 ._-]{3,30}$/.test(idKey(id)), 'The ID needs 3 to 30 letters, numbers or spaces.');
+    check(String(pass).length >= 4, 'Use at least 4 characters for the password.');
     S.settings.loginId = idKey(id); S.settings.passHash = await hash(idKey(id) + ':' + pass); save('Reception login changed'); await flush();
   }
   async function loginOk(id, pass) { return idKey(id) === S.settings.loginId && (await hash(idKey(id) + ':' + pass)) === S.settings.passHash; }

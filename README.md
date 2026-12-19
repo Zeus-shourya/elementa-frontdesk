@@ -10,7 +10,7 @@ Live at https://zeus-shourya.github.io/elementa-frontdesk/ (repo Zeus-shourya/el
 - On this laptop: `powershell -ExecutionPolicy Bypass -File serve.ps1`, then open http://localhost:4671/
   (or in the Claude app: preview "elementa-hotel").
 - The app is plain files in `docs/` (no build step), so it can also be hosted on any web address.
-- Reception login: ID `reception` and a password given to the owner (only its SHA-256 is in the code).
+- Reception login: ID `FRONT DESK` (capitals or small letters) and a password set by the owner (only its SHA-256 is in the code).
   Change the ID or password in Settings > Login on each computer that uses the front desk.
 
 ## What it does

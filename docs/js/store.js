@@ -1,0 +1,414 @@
+/* Elementa Farms front desk: data, rules and storage.
+   Everything lives on this computer (IndexedDB), never online. A daily snapshot is kept for 14 days,
+   and Settings > Backup downloads a file. Check-in and check-out are at 12 PM: a stay from 19 Dec to
+   21 Dec is two nights, the guest arrives 19 Dec 12 PM and leaves 21 Dec 12 PM. */
+window.H = (() => {
+  const DB = 'elementa-hotel', KEY = 'state', VERSION = 1;
+
+  /* ---------- defaults ---------- */
+  // Room numbers are placeholders until the client confirms them (Settings > Rooms).
+  const DEFAULT_ROOMS = [
+    ...[1, 2].map(n => ({ id: 'sd' + n, no: 'SD-' + n, type: 'sd' })),
+    ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => ({ id: 'dx' + n, no: 'D-' + n, type: 'dx' })),
+  ];
+  const DEFAULT_SETTINGS = {
+    hotel: { name: 'Elementa Farms', address: 'Murthal Road, opp. ASR CNG Filling Station, Rajiv Gandhi Colony, Sonipat, Haryana 131001',
+             phone: '+91 91387 40110', email: 'sales@elementafarms.com', gstin: '' },
+    types: { sd: { name: 'Super Deluxe', rate: 4999, note: 'Jacuzzi' }, dx: { name: 'Deluxe', rate: 3999, note: '' } },
+    checkTime: '12:00',        // check-in and check-out
+    graceMin: 30,              // minutes after check-out time before a room shows "Late check-out"
+    tax: { mode: 'none', rate: 5 },   // none | extra | included (rate in %)
+    sources: ['Walk-in', 'Phone call', 'WhatsApp', 'Website', 'MakeMyTrip / Goibibo', 'Booking.com', 'Agoda', 'Airbnb', 'Corporate', 'Banquet guest', 'Other'],
+    methods: ['Cash', 'UPI', 'Card', 'Bank transfer', 'Paid on booking site'],
+    idTypes: ['Aadhaar', 'Driving licence', 'Passport', 'Voter ID', 'PAN', 'Other'],
+    extras: ['Extra bed', 'Food & drinks', 'Laundry', 'Early check-in', 'Late check-out', 'Room service', 'Damage', 'Other'],
+    pinHash: '', askPin: true,
+  };
+  const blank = () => ({ v: VERSION, settings: clone(DEFAULT_SETTINGS), rooms: clone(DEFAULT_ROOMS), bookings: [], house: {}, log: [], seq: 0, backupAt: 0, createdAt: Date.now() });
+
+  /* ---------- small helpers ---------- */
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  const pad = n => String(n).padStart(2, '0');
+  const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  const today = () => iso(new Date());
+  const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return iso(d); };
+  const nights = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
+  const dayList = (a, b) => { const out = []; for (let d = a; d <= b; d = addDays(d, 1)) out.push(d); return out; };   // inclusive
+  const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const inr = n => '₹' + Math.round(+n || 0).toLocaleString('en-IN');
+  const fmt = (s, o = { day: 'numeric', month: 'short' }) => parse(s).toLocaleDateString('en-IN', o);
+  const fmtW = s => fmt(s, { weekday: 'short', day: 'numeric', month: 'short' });
+  const fmtL = s => fmt(s, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const time12 = t => { const [h, m] = t.split(':').map(Number); return `${(h % 12) || 12}${m ? ':' + pad(m) : ''} ${h < 12 ? 'AM' : 'PM'}`; };
+  const minutesNow = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+  const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const digits = s => String(s || '').replace(/\D/g, '');
+
+  /* ---------- storage (IndexedDB) ---------- */
+  let S = null, db = null, saveTimer = null;
+  const listeners = new Set();
+  const bc = 'BroadcastChannel' in window ? new BroadcastChannel('ef-hotel') : null;
+
+  function openDb() {
+    return new Promise((ok, bad) => {
+      const r = indexedDB.open(DB, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => bad(r.error);
+    });
+  }
+  const tx = (mode, fn) => new Promise((ok, bad) => {
+    const t = db.transaction('kv', mode), st = t.objectStore('kv'); let res;
+    const r = fn(st); if (r) r.onsuccess = () => { res = r.result; };
+    t.oncomplete = () => ok(res); t.onerror = () => bad(t.error); t.onabort = () => bad(t.error);
+  });
+  const idbGet = k => tx('readonly', st => st.get(k));
+  const idbPut = (k, v) => tx('readwrite', st => st.put(v, k));
+  const idbKeys = () => tx('readonly', st => st.getAllKeys());
+  const idbDel = k => tx('readwrite', st => st.delete(k));
+
+  async function load() {
+    db = await openDb();
+    S = await idbGet(KEY);
+    if (!S) { S = blank(); await idbPut(KEY, S); }
+    migrate();
+    try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) { /* not offered */ }
+    if (bc) bc.onmessage = async e => { if (e.data === 'saved') { S = await idbGet(KEY); migrate(); emit(); } };
+    snapshot();
+    return S;
+  }
+  function migrate() {
+    const d = DEFAULT_SETTINGS;
+    S.settings = Object.assign(clone(d), S.settings || {});
+    for (const k of ['hotel', 'tax']) S.settings[k] = Object.assign(clone(d[k]), S.settings[k] || {});
+    for (const t of Object.keys(d.types)) S.settings.types[t] = Object.assign(clone(d.types[t]), (S.settings.types || {})[t] || {});
+    S.house = S.house || {}; S.log = S.log || []; S.bookings = S.bookings || []; S.rooms = S.rooms && S.rooms.length ? S.rooms : clone(DEFAULT_ROOMS);
+  }
+  function save(what) {
+    if (what) { S.log.unshift({ at: Date.now(), what }); if (S.log.length > 3000) S.log.length = 3000; }
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(async () => { await idbPut(KEY, S); if (bc) bc.postMessage('saved'); }, 60);
+    emit();
+  }
+  async function flush() { clearTimeout(saveTimer); await idbPut(KEY, S); if (bc) bc.postMessage('saved'); }
+  // one copy a day, the last 14 days, so a mistake can be undone from Settings
+  async function snapshot() {
+    const k = 'snap-' + today();
+    try {
+      if (!(await idbGet(k))) await idbPut(k, clone(S));
+      const keys = (await idbKeys()).filter(x => String(x).startsWith('snap-')).sort();
+      while (keys.length > 14) await idbDel(keys.shift());
+    } catch (e) { /* snapshot is a bonus */ }
+  }
+  async function snapshots() { return (await idbKeys()).filter(x => String(x).startsWith('snap-')).sort().reverse(); }
+  async function restoreSnapshot(k) { const s = await idbGet(k); if (!s) throw new Error('Snapshot not found'); S = s; migrate(); save(`Restored the copy from ${k.slice(5)}`); await flush(); }
+  const on = fn => listeners.add(fn);
+  const emit = () => listeners.forEach(fn => { try { fn(); } catch (e) { console.error(e); } });
+
+  /* ---------- rooms & rules ---------- */
+  const set = () => S.settings;
+  const rooms = () => S.rooms;
+  const room = id => S.rooms.find(r => r.id === id);
+  const typeOf = r => set().types[r.type] || { name: r.type, rate: 0 };
+  const ACTIVE = ['reserved', 'in'];
+  const STATUS = { reserved: 'Reserved', in: 'In house', out: 'Checked out', cancelled: 'Cancelled', noshow: 'No-show' };
+  const booking = id => S.bookings.find(b => b.id === id);
+  const forRoom = id => S.bookings.filter(b => b.roomId === id);
+  const covers = (b, d) => b.from <= d && d < b.to;
+  const overlaps = (a1, a2, b1, b2) => a1 < b2 && b1 < a2;
+  const blockOf = (roomId, d) => { const bl = (S.house[roomId] || {}).block; return bl && bl.from <= d && d <= bl.to ? bl : null; };
+
+  // why a room can't take a stay from..to (null when it can)
+  function clash(roomId, from, to, exceptId) {
+    const b = S.bookings.find(x => x.roomId === roomId && x.id !== exceptId && ACTIVE.includes(x.status) && overlaps(from, to, x.from, x.to));
+    if (b) return `Booked for ${b.guest.name} (${fmt(b.from)} – ${fmt(b.to)}, ${b.ref})`;
+    const bl = (S.house[roomId] || {}).block;
+    if (bl && overlaps(from, to, bl.from, addDays(bl.to, 1))) return `Blocked: ${bl.reason || 'not available'} (${fmt(bl.from)} – ${fmt(bl.to)})`;
+    return null;
+  }
+  const freeRooms = (type, from, to, exceptId) => S.rooms.filter(r => (!type || r.type === type) && !clash(r.id, from, to, exceptId));
+
+  // what the front desk should see for a room on a date (today uses the clock as well)
+  function roomState(roomId, d = today()) {
+    const isToday = d === today(), h = S.house[roomId] || {};
+    const mine = forRoom(roomId).filter(b => ACTIVE.includes(b.status));
+    const inHouse = isToday ? mine.find(b => b.status === 'in') : null;
+    const arriving = mine.find(b => b.status === 'reserved' && (isToday ? b.from <= d : b.from === d) && b.to > d);
+    const staying = mine.find(b => covers(b, d));
+    const leaving = mine.find(b => b.to === d && (isToday ? b.status === 'in' : true));
+    const block = blockOf(roomId, d);
+    const late = (b) => isToday && (b.to < d || (b.to === d && minutesNow() > toMin(set().checkTime) + (+set().graceMin || 0)));
+    if (inHouse) {
+      if (inHouse.to <= d) return { key: late(inHouse) ? 'late' : 'due', b: inHouse, next: arriving };
+      return { key: 'in', b: inHouse };
+    }
+    if (block) return { key: 'blocked', block };
+    if (arriving) return { key: 'arriving', b: arriving, overdue: arriving.from < d };
+    if (!isToday && staying) return { key: 'in', b: staying };
+    if (!isToday && leaving) return { key: 'due', b: leaving };
+    if (isToday && h.dirty) return { key: 'cleaning', next: mine.find(b => b.from > d) };
+    return { key: 'free', next: mine.filter(b => b.from > d).sort((a, b) => a.from < b.from ? -1 : 1)[0] };
+  }
+
+  /* ---------- money ---------- */
+  function bill(b) {
+    const n = Math.max(1, nights(b.from, b.to));
+    const room = Math.round((+b.rate || 0) * n);
+    const extras = (b.extras || []).reduce((s, x) => s + (+x.amt || 0), 0);
+    const discount = +b.discount || 0;
+    const sub = Math.max(0, room + extras - discount);
+    const tx = b.tax || set().tax, r = (+tx.rate || 0) / 100;
+    let tax = 0, total = sub;
+    if (tx.mode === 'extra') { tax = Math.round(sub * r); total = sub + tax; }
+    else if (tx.mode === 'included') tax = Math.round(sub - sub / (1 + r));
+    const paid = (b.payments || []).reduce((s, p) => s + (+p.amt || 0), 0);
+    return { nights: n, room, extras, discount, sub, tax, taxMode: tx.mode, taxRate: +tx.rate || 0, total, paid, due: total - paid };
+  }
+
+  /* ---------- actions ---------- */
+  function check(cond, msg) { if (!cond) throw new Error(msg); }
+  function validStay(d) {
+    check(d.guest && d.guest.name && d.guest.name.trim(), 'Enter the guest name.');
+    const ph = digits(d.guest.phone);
+    check(ph.length >= 10, 'Enter a 10-digit mobile number.');
+    check(room(d.roomId), 'Choose a room.');
+    check(/^\d{4}-\d\d-\d\d$/.test(d.from) && /^\d{4}-\d\d-\d\d$/.test(d.to), 'Choose the dates.');
+    check(d.to > d.from, 'Check-out must be at least one day after check-in.');
+    check(+d.adults >= 1, 'At least one adult.');
+    check(+d.rate >= 0, 'Check the rate.');
+  }
+  function newRef() { S.seq = (S.seq || 0) + 1; return 'EF-' + String(S.seq).padStart(4, '0'); }
+
+  function createBooking(d) {
+    validStay(d);
+    const c = clash(d.roomId, d.from, d.to); check(!c, `${room(d.roomId).no} is not free: ${c}`);
+    const b = {
+      id: uid('b'), ref: newRef(), status: 'reserved', createdAt: Date.now(),
+      guest: { name: d.guest.name.trim(), phone: d.guest.phone.trim(), email: (d.guest.email || '').trim(), city: (d.guest.city || '').trim(),
+               idType: d.guest.idType || '', idNo: (d.guest.idNo || '').trim() },
+      adults: +d.adults || 1, children: +d.children || 0, roomId: d.roomId, from: d.from, to: d.to,
+      rate: Math.round(+d.rate), discount: Math.round(+d.discount || 0), extras: [], payments: [], tax: clone(set().tax),
+      source: d.source || 'Walk-in', otaRef: (d.otaRef || '').trim(), notes: (d.notes || '').trim(), sample: !!d.sample,
+    };
+    if (+d.advance > 0) b.payments.push({ id: uid('p'), amt: Math.round(+d.advance), method: d.method || 'Cash', at: d.paidAt || Date.now(), note: 'Advance' });
+    S.bookings.push(b);
+    save(`New booking ${b.ref}: ${b.guest.name}, ${room(b.roomId).no}, ${fmt(b.from)} – ${fmt(b.to)}`);
+    return b;
+  }
+  function updateBooking(id, d) {
+    const b = booking(id); check(b, 'Booking not found.');
+    check(ACTIVE.includes(b.status), 'Only upcoming or in-house stays can be changed.');
+    const next = Object.assign({}, b, d, { guest: Object.assign({}, b.guest, d.guest || {}) });
+    validStay(next);
+    if (b.status === 'in') check(next.from === b.from || next.from <= today(), 'The guest is already in; the arrival date stays.');
+    const c = clash(next.roomId, next.from, next.to, id); check(!c, `${room(next.roomId).no} is not free: ${c}`);
+    if (b.status === 'in' && next.roomId !== b.roomId) S.house[b.roomId] = Object.assign({}, S.house[b.roomId], { dirty: true });
+    Object.assign(b, { guest: next.guest, adults: +next.adults, children: +next.children || 0, roomId: next.roomId, from: next.from, to: next.to,
+      rate: Math.round(+next.rate), discount: Math.round(+next.discount || 0), source: next.source, otaRef: next.otaRef || '', notes: next.notes || '' });
+    save(`Changed ${b.ref}: ${b.guest.name}, ${room(b.roomId).no}, ${fmt(b.from)} – ${fmt(b.to)}`);
+    return b;
+  }
+  function checkIn(id, d = {}) {
+    const b = booking(id); check(b && b.status === 'reserved', 'This booking is not waiting to check in.');
+    const t = today();
+    check(b.from <= t, `This stay starts on ${fmtW(b.from)}. Change the dates first to check in today.`);
+    if (b.from < t) { // came a day late: charge from today
+      check(b.to > t, 'The stay dates have passed. Change the dates first.');
+      b.from = t;
+    }
+    const occ = S.bookings.find(x => x.roomId === b.roomId && x.status === 'in' && x.id !== id);
+    check(!occ, `${room(b.roomId).no} still has ${occ ? occ.guest.name : ''} checked in. Check them out or move this guest.`);
+    if (d.guest) Object.assign(b.guest, d.guest);
+    if (d.adults) b.adults = +d.adults;
+    if (d.children !== undefined) b.children = +d.children || 0;
+    if (+d.advance > 0) b.payments.push({ id: uid('p'), amt: Math.round(+d.advance), method: d.method || 'Cash', at: Date.now(), note: 'At check-in' });
+    b.status = 'in'; b.checkedInAt = Date.now();
+    S.house[b.roomId] = Object.assign({}, S.house[b.roomId], { dirty: false });
+    save(`Checked in ${b.ref}: ${b.guest.name} to ${room(b.roomId).no}`);
+    return b;
+  }
+  function checkOut(id, d = {}) {
+    const b = booking(id); check(b && b.status === 'in', 'This guest is not checked in.');
+    const t = today();
+    if (b.to > t) b.to = t > b.from ? t : addDays(b.from, 1);   // left early: charge the nights stayed (at least one)
+    if (+d.pay > 0) b.payments.push({ id: uid('p'), amt: Math.round(+d.pay), method: d.method || 'Cash', at: Date.now(), note: 'At check-out' });
+    b.status = 'out'; b.checkedOutAt = Date.now();
+    S.house[b.roomId] = Object.assign({}, S.house[b.roomId], { dirty: true });
+    const bl = bill(b);
+    save(`Checked out ${b.ref}: ${b.guest.name} from ${room(b.roomId).no}` + (bl.due > 0 ? `, ${inr(bl.due)} still due` : ''));
+    return b;
+  }
+  function cancel(id, reason, noShow) {
+    const b = booking(id); check(b && b.status === 'reserved', 'Only bookings that have not checked in can be cancelled.');
+    b.status = noShow ? 'noshow' : 'cancelled'; b.cancelledAt = Date.now(); b.cancelReason = (reason || '').trim();
+    save(`${noShow ? 'No-show' : 'Cancelled'} ${b.ref}: ${b.guest.name}` + (b.cancelReason ? ` (${b.cancelReason})` : ''));
+    return b;
+  }
+  function addPayment(id, amt, method, note) {
+    const b = booking(id); check(b, 'Booking not found.'); check(+amt > 0, 'Enter the amount.');
+    b.payments.push({ id: uid('p'), amt: Math.round(+amt), method: method || 'Cash', at: Date.now(), note: (note || '').trim() });
+    save(`Payment ${inr(amt)} (${method}) for ${b.ref}: ${b.guest.name}`);
+  }
+  function refund(id, amt, method, note) {
+    const b = booking(id); check(b, 'Booking not found.'); check(+amt > 0, 'Enter the refund amount.');
+    const paid = bill(b).paid; check(+amt <= paid, `Only ${inr(paid)} has been paid on this booking.`);
+    b.payments.push({ id: uid('p'), amt: -Math.round(+amt), method: method || 'Cash', at: Date.now(), note: (note || 'Refund').trim(), refund: true });
+    save(`Refund ${inr(amt)} (${method}) on ${b.ref}: ${b.guest.name}`);
+  }
+  function removePayment(id, pid) {
+    const b = booking(id); const p = b && b.payments.find(x => x.id === pid); check(p, 'Payment not found.');
+    b.payments = b.payments.filter(x => x.id !== pid);
+    save(`Removed payment ${inr(p.amt)} (${p.method}) from ${b.ref}`);
+  }
+  function addExtra(id, label, amt) {
+    const b = booking(id); check(b, 'Booking not found.'); check(label && +amt, 'Enter the item and amount.');
+    b.extras.push({ id: uid('x'), t: label.trim(), amt: Math.round(+amt), at: Date.now() });
+    save(`Added ${label} ${inr(amt)} to ${b.ref}`);
+  }
+  function removeExtra(id, xid) {
+    const b = booking(id); const x = b && b.extras.find(e => e.id === xid); check(x, 'Item not found.');
+    b.extras = b.extras.filter(e => e.id !== xid);
+    save(`Removed ${x.t} from ${b.ref}`);
+  }
+  function setDiscount(id, amt) { const b = booking(id); check(b, 'Booking not found.'); b.discount = Math.max(0, Math.round(+amt || 0)); save(`Discount ${inr(b.discount)} on ${b.ref}`); }
+  function markClean(roomId, dirty = false) { S.house[roomId] = Object.assign({}, S.house[roomId], { dirty }); save(`${room(roomId).no} marked ${dirty ? 'for cleaning' : 'clean'}`); }
+  function block(roomId, from, to, reason) {
+    check(to >= from, 'The end date is before the start date.');
+    const b = S.bookings.find(x => x.roomId === roomId && ACTIVE.includes(x.status) && overlaps(from, addDays(to, 1), x.from, x.to));
+    check(!b, `${room(roomId).no} has a booking then: ${b ? b.guest.name + ', ' + b.ref : ''}`);
+    S.house[roomId] = Object.assign({}, S.house[roomId], { block: { from, to, reason: (reason || '').trim() } });
+    save(`Blocked ${room(roomId).no} ${fmt(from)} – ${fmt(to)}${reason ? ': ' + reason : ''}`);
+  }
+  function unblock(roomId) { const h = S.house[roomId]; if (h) delete h.block; save(`Unblocked ${room(roomId).no}`); }
+
+  function saveSettings(patch) { Object.assign(S.settings, patch); save('Settings changed'); }
+  function saveRooms(list) {
+    const nos = list.map(r => r.no.trim().toUpperCase());
+    check(nos.every(Boolean), 'Every room needs a number.');
+    check(new Set(nos).size === nos.length, 'Two rooms have the same number.');
+    for (const r of S.rooms) if (!list.find(x => x.id === r.id)) check(!S.bookings.some(b => b.roomId === r.id && ACTIVE.includes(b.status)), `${r.no} has upcoming bookings; move them first.`);
+    S.rooms = list.map(r => ({ id: r.id || uid('r'), no: r.no.trim(), type: r.type }));
+    save('Rooms changed: ' + S.rooms.map(r => r.no).join(', '));
+  }
+
+  /* ---------- PIN ---------- */
+  async function hash(pin) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ef-hotel:' + pin));
+    return [...new Uint8Array(buf)].map(x => x.toString(16).padStart(2, '0')).join('');
+  }
+  async function setPin(pin) { check(/^\d{4,8}$/.test(pin), 'Use 4 to 8 digits.'); S.settings.pinHash = await hash(pin); save('Reception PIN set'); await flush(); }
+  async function pinOk(pin) { return !!S.settings.pinHash && (await hash(pin)) === S.settings.pinHash; }
+
+  /* ---------- backup ---------- */
+  function exportJson() { S.backupAt = Date.now(); save('Backup downloaded'); return JSON.stringify({ app: 'elementa-hotel', at: new Date().toISOString(), state: S }, null, 1); }
+  async function importJson(text) {
+    const o = JSON.parse(text);
+    const st = o && o.app === 'elementa-hotel' ? o.state : null;
+    check(st && Array.isArray(st.bookings) && Array.isArray(st.rooms), 'This is not an Elementa front-desk backup file.');
+    await idbPut('snap-before-restore-' + Date.now(), clone(S));
+    S = st; migrate(); save(`Restored a backup file (${st.bookings.length} bookings)`); await flush();
+  }
+  async function wipe() { const pin = S.settings.pinHash; S = blank(); S.settings.pinHash = pin; save('All data cleared'); await flush(); }
+
+  /* ---------- sample data (for showing the system; removable) ---------- */
+  function sample() {
+    const names = ['Rohit Sharma', 'Priya Malik', 'Aman Goel', 'Neha Dahiya', 'Vikas Rathi', 'Simran Kaur', 'Arjun Mehta', 'Kavya Jain', 'Rahul Yadav', 'Pooja Saini',
+      'Deepak Hooda', 'Anjali Verma', 'Sandeep Dhankhar', 'Meera Arora', 'Karan Bhatia', 'Ritu Chauhan', 'Manish Gupta', 'Sneha Kapoor', 'Nitin Sangwan', 'Isha Khanna'];
+    let rnd = 7; const R = n => { rnd = (rnd * 9301 + 49297) % 233280; return Math.floor(rnd / 233280 * n); };
+    const t = today(), made = [];
+    for (const r of S.rooms) {
+      let d = addDays(t, -45 + R(4));
+      while (d < addDays(t, 20)) {
+        const n = 1 + R(3), from = d, to = addDays(d, n);
+        if (R(10) < 7 && !clash(r.id, from, to)) {
+          const src = set().sources[R(7)], rate = typeOf(r).rate - (R(4) === 0 ? 500 : 0);
+          const g = names[R(names.length)];
+          made.push({ r, from, to, g, src, rate, adults: 1 + R(3), children: R(3) === 0 ? 1 : 0 });
+        }
+        d = addDays(to, R(3));
+      }
+    }
+    for (const m of made) {
+      const gi = names.indexOf(m.g);   // the same guest keeps the same number, so returning guests show up
+      const b = createBooking({ guest: { name: m.g, phone: '98' + String(12345678 + gi * 3141597).slice(-8), city: ['Sonipat', 'Delhi', 'Panipat', 'Gurugram', 'Rohtak'][gi % 5] },
+        adults: m.adults, children: m.children, roomId: m.r.id, from: m.from, to: m.to, rate: m.rate, source: m.src, sample: true,
+        advance: R(2) ? m.rate : 0, method: set().methods[R(3)], paidAt: parse(m.from).getTime() - 86400e3 * (1 + R(5)) + (10 + R(10)) * 36e5 + R(60) * 6e4 });
+      if (m.from <= t) Object.assign(b.guest, { idType: 'Aadhaar', idNo: 'XXXX XXXX ' + String(1000 + gi * 37).slice(-4) });
+      b.createdAt = parse(m.from).getTime() - 86400e3 * (2 + R(20));
+      if (m.to <= t) {          // stays that have ended
+        if (R(12) === 0) { b.status = 'cancelled'; b.cancelledAt = b.createdAt + 864e5; continue; }
+        b.status = 'out'; b.checkedInAt = parse(m.from).getTime() + (12 + R(6)) * 36e5 + R(60) * 6e4; b.checkedOutAt = parse(m.to).getTime() + (9 + R(3)) * 36e5 + R(60) * 6e4;
+        if (R(3) === 0) b.extras.push({ id: uid('x'), t: 'Food & drinks', amt: 400 + R(12) * 100, at: b.checkedOutAt });
+        const due = bill(b).due; if (due > 0) b.payments.push({ id: uid('p'), amt: due, method: set().methods[R(3)], at: b.checkedOutAt, note: 'At check-out' });
+      } else if (m.from < t || (m.from === t && R(2))) {   // in house now
+        b.status = 'in'; b.checkedInAt = parse(m.from).getTime() + 13 * 36e5;
+      }
+    }
+    for (const r of S.rooms) if (!S.bookings.some(b => b.roomId === r.id && b.status === 'in') && R(4) === 0) S.house[r.id] = Object.assign({}, S.house[r.id], { dirty: true });
+    save(`Loaded ${made.length} sample bookings`);
+    return made.length;
+  }
+  function clearSample() {
+    const n = S.bookings.filter(b => b.sample).length;
+    S.bookings = S.bookings.filter(b => !b.sample);
+    for (const r of S.rooms) if (S.house[r.id]) S.house[r.id].dirty = false;
+    save(`Removed ${n} sample bookings`);
+    return n;
+  }
+
+  /* ---------- reports ---------- */
+  function report(from, to) {       // inclusive night range
+    const days = dayList(from, to), stays = S.bookings;
+    const live = b => ['reserved', 'in', 'out'].includes(b.status);
+    const roomNights = days.length * S.rooms.length;
+    const blockedNights = S.rooms.reduce((s, r) => s + days.filter(d => blockOf(r.id, d)).length, 0);
+    const sellable = roomNights - blockedNights;
+    let sold = 0, revenue = 0;
+    const byType = {}, byRoom = {}, bySource = {}, byDay = days.map(d => ({ d, sold: 0, revenue: 0 }));
+    for (const r of S.rooms) byRoom[r.id] = { no: r.no, type: r.type, nights: 0, revenue: 0 };
+    for (const t of Object.keys(set().types)) byType[t] = { name: set().types[t].name, nights: 0, revenue: 0, rooms: S.rooms.filter(r => r.type === t).length };
+    const inPeriod = [];
+    for (const b of stays) {
+      if (!live(b)) continue;
+      const n = days.filter(d => covers(b, d));
+      if (!n.length) continue;
+      inPeriod.push(b);
+      const r = room(b.roomId), rev = n.length * b.rate;
+      sold += n.length; revenue += rev;
+      if (byRoom[b.roomId]) { byRoom[b.roomId].nights += n.length; byRoom[b.roomId].revenue += rev; }
+      if (r && byType[r.type]) { byType[r.type].nights += n.length; byType[r.type].revenue += rev; }
+      const s = bySource[b.source] = bySource[b.source] || { nights: 0, revenue: 0, stays: 0 };
+      s.nights += n.length; s.revenue += rev; s.stays++;
+      for (const x of byDay) if (covers(b, x.d)) { x.sold++; x.revenue += b.rate; }
+    }
+    const t0 = parse(from).getTime(), t1 = parse(addDays(to, 1)).getTime();
+    const payments = [], byMethod = {};
+    for (const b of stays) for (const p of b.payments || []) if (p.at >= t0 && p.at < t1) {
+      payments.push({ b, p }); byMethod[p.method] = (byMethod[p.method] || 0) + p.amt;
+    }
+    const extras = [];
+    for (const b of stays) for (const x of b.extras || []) if (x.at >= t0 && x.at < t1 && b.status !== 'cancelled') extras.push({ b, x });
+    const made = stays.filter(b => b.createdAt >= t0 && b.createdAt < t1);
+    const cancelled = stays.filter(b => (b.status === 'cancelled' || b.status === 'noshow') && b.from >= from && b.from <= to);
+    const arrivals = stays.filter(b => b.checkedInAt >= t0 && b.checkedInAt < t1).length;
+    const departures = stays.filter(b => b.checkedOutAt >= t0 && b.checkedOutAt < t1).length;
+    const dues = stays.filter(b => (b.status === 'out' || b.status === 'in') && bill(b).due > 0);
+    return {
+      from, to, days: days.length, roomNights, sellable, blockedNights, sold, revenue,
+      occupancy: sellable ? sold / sellable : 0, adr: sold ? revenue / sold : 0, revpar: sellable ? revenue / sellable : 0,
+      collected: payments.reduce((s, x) => s + x.p.amt, 0), payments, byMethod, extras, extrasTotal: extras.reduce((s, e) => s + e.x.amt, 0),
+      byType, byRoom, bySource, byDay, stays: inPeriod.sort((a, b) => a.from < b.from ? -1 : 1), made, cancelled, arrivals, departures, dues,
+      guests: inPeriod.reduce((s, b) => s + (+b.adults || 0) + (+b.children || 0), 0),
+    };
+  }
+
+  return {
+    load, on, save, flush, snapshots, restoreSnapshot, get state() { return S; },
+    today, addDays, nights, dayList, parse, iso, fmt, fmtW, fmtL, time12, inr, digits, uid,
+    rooms, room, typeOf, booking, forRoom, STATUS, ACTIVE, clash, freeRooms, roomState, blockOf, bill,
+    createBooking, updateBooking, checkIn, checkOut, cancel, addPayment, refund, removePayment, addExtra, removeExtra, setDiscount,
+    markClean, block, unblock, saveSettings, saveRooms, setPin, pinOk, exportJson, importJson, wipe, sample, clearSample, report,
+    settings: set,
+  };
+})();

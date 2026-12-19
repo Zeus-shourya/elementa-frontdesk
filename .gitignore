@@ -1,0 +1,6 @@
+# never commit guest data: backup files and exports
+*.json
+!docs/**/*.json
+*.xlsx
+*.csv
+elementa-front-desk-backup-*

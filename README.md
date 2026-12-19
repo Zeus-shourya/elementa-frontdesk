@@ -1,0 +1,49 @@
+# Elementa Farms · Front Desk
+
+Reception system for Elementa Farms' 12 rooms (2 Super Deluxe with jacuzzi, 10 Deluxe).
+Check-in and check-out are both at 12 PM.
+
+## Open it
+
+- On this laptop: `powershell -ExecutionPolicy Bypass -File serve.ps1`, then open http://localhost:4671/
+  (or in the Claude app: preview "elementa-hotel").
+- The app is plain files in `docs/` (no build step), so it can also be hosted on any web address.
+- First open asks for a reception PIN (4 to 8 digits). Change it in Settings > Lock.
+
+## What it does
+
+| Screen | |
+|---|---|
+| Rooms | One box per room, coloured by status: Free, Arriving, In house, Leaving today, Late check-out (red, after 12 PM + 30 min), Cleaning, Blocked. Side lists: arrivals, departures, guests who did not arrive, rooms to clean. Any date can be viewed. |
+| Calendar | Rooms down the side, 2 weeks or a month across; each stay is a bar. Click an empty square to book it. |
+| Bookings | Search by name, mobile, room, booking ID or ID number; filters for upcoming, arriving today, in house, balance due, checked out, cancelled. |
+| Guests | Every guest grouped by mobile number: details, ID proof, stays, nights, money paid, balance. Returning guests are filled in automatically when their number is typed. |
+| Payments | Every payment and refund with date, time, method (Cash, UPI, Card, Bank transfer, Paid on booking site) and note; totals per method; balances still to collect; Excel. |
+| Reports | Occupancy, room revenue, average rate, money received by method, by room type, by room, by booking source, nightly bars, stays list; Excel with 6 sheets. |
+| Settings | Room numbers and types, rates, check-in/out time, GST (not shown / included / added), bill details, PIN, backup and restore, daily copies, sample data. |
+
+Each booking holds the guest's details and ID, the stay, room charges, extra charges (food, extra bed, late check-out...),
+discount, every payment with its method, and a printable bill or invoice. Bills and booking confirmations can be
+sent on WhatsApp from the booking.
+
+## Rules built in
+
+- A room can't be booked twice for the same night, or while it is blocked.
+- A stay from 19 Dec to 21 Dec is 2 nights (19 Dec 12 PM to 21 Dec 12 PM).
+- Leaving early: the bill is for the nights stayed, at least one.
+- Arriving a day late: the stay is charged from the day of check-in.
+- Check-in needs a photo ID number.
+- After check-out the room shows "Cleaning" until someone marks it clean.
+
+## Where the data lives
+
+In this browser on this computer (IndexedDB), never online. A copy is kept each day for 14 days
+(Settings > Daily copies). Download a backup file every few days (the app reminds you) and keep it on a pen drive or
+Google Drive. Use Chrome or Edge, not a private window; clearing the browser's site data deletes the bookings.
+
+To use it on more than one device at once, it needs a small private server (not built yet).
+
+## Room numbers
+
+The rooms are named SD-1, SD-2 and D-1 to D-10 until the real numbers are confirmed. Change them in
+Settings > Rooms (or the defaults in `docs/js/store.js`, DEFAULT_ROOMS); bookings follow the room, not the number.

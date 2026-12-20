@@ -48,5 +48,5 @@ To use it on more than one device at once, it needs a small private server (not 
 
 ## Room numbers
 
-The rooms are named SD-1, SD-2 and D-1 to D-10 until the real numbers are confirmed. Change them in
-Settings > Rooms (or the defaults in `docs/js/store.js`, DEFAULT_ROOMS); bookings follow the room, not the number.
+Super Deluxe: 109, 111. Deluxe: 101, 102, 103, 104, 105, 106, 107, 108, 110, 112 (client, 2026-12-20).
+They can be changed in Settings > Rooms; bookings follow the room, not the number.

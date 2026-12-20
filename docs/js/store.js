@@ -6,10 +6,12 @@ window.H = (() => {
   const DB = 'elementa-hotel', KEY = 'state', VERSION = 1;
 
   /* ---------- defaults ---------- */
-  // Room numbers are placeholders until the client confirms them (Settings > Rooms).
+  // Real room numbers from the client (2026-12-20). Ids stay the same, so bookings follow the room.
+  const ROOM_NO = { sd1: '109', sd2: '111', dx1: '101', dx2: '102', dx3: '103', dx4: '104', dx5: '105', dx6: '106', dx7: '107', dx8: '108', dx9: '110', dx10: '112' };
+  const PLACEHOLDER = id => (id.startsWith('sd') ? 'SD-' : 'D-') + id.replace(/\D/g, '');
   const DEFAULT_ROOMS = [
-    ...[1, 2].map(n => ({ id: 'sd' + n, no: 'SD-' + n, type: 'sd' })),
-    ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => ({ id: 'dx' + n, no: 'D-' + n, type: 'dx' })),
+    ...[1, 2].map(n => ({ id: 'sd' + n, no: ROOM_NO['sd' + n], type: 'sd' })),
+    ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => ({ id: 'dx' + n, no: ROOM_NO['dx' + n], type: 'dx' })),
   ];
   const DEFAULT_SETTINGS = {
     hotel: { name: 'Elementa Farms', address: 'Murthal Road, opp. ASR CNG Filling Station, Rajiv Gandhi Colony, Sonipat, Haryana 131001',
@@ -23,7 +25,7 @@ window.H = (() => {
     idTypes: ['Aadhaar', 'Driving licence', 'Passport', 'Voter ID', 'PAN', 'Other'],
     extras: ['Extra bed', 'Food & drinks', 'Laundry', 'Early check-in', 'Late check-out', 'Room service', 'Damage', 'Other'],
     // reception login: ID + password; only the SHA-256 of 'ef-hotel:<id>:<password>' is kept (default given to the user 2026-12-19)
-    loginId: 'front desk', passHash: '482d9ec919038395404e85e9f1cbdecb85c2c473abc87d6e98b2c7cc1f5e7555', askPin: true, rev: 3,   // ID FRONT DESK (any case), password set by the user 2026-12-19
+    loginId: 'front desk', passHash: '482d9ec919038395404e85e9f1cbdecb85c2c473abc87d6e98b2c7cc1f5e7555', askPin: true, rev: 4,   // ID FRONT DESK (any case), password set by the user 2026-12-19
   };
   const blank = () => ({ v: VERSION, settings: clone(DEFAULT_SETTINGS), rooms: clone(DEFAULT_ROOMS), bookings: [], house: {}, log: [], seq: 0, backupAt: 0, createdAt: Date.now() });
 
@@ -90,6 +92,10 @@ window.H = (() => {
       S.settings.rev = 3;
     }
     S.house = S.house || {}; S.log = S.log || []; S.bookings = S.bookings || []; S.rooms = S.rooms && S.rooms.length ? S.rooms : clone(DEFAULT_ROOMS);
+    if (savedRev < 4) {                                                          // placeholder names (SD-1, D-1 ...) become the real numbers once
+      for (const r of S.rooms) if (ROOM_NO[r.id] && r.no === PLACEHOLDER(r.id)) r.no = ROOM_NO[r.id];
+      S.settings.rev = 4;
+    }
   }
   function save(what) {
     if (what) { S.log.unshift({ at: Date.now(), what }); if (S.log.length > 3000) S.log.length = 3000; }

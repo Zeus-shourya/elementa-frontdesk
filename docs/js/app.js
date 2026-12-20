@@ -666,7 +666,7 @@ window.APP = (() => {
       <div class="page-head"><div><div class="kicker">${I('gear')} Settings</div><h1>Rooms, rates &amp; <em>data</em></h1><div class="sub">Saved on this computer only. Nothing here goes online.</div></div></div>
       <div class="grid2">
         <div class="panel"><div class="panel-head"><h2>Rooms</h2><span class="muted small">${s.rooms.length} rooms</span></div>
-          <p class="hint">${I('info')} Room numbers are placeholders until the real numbers are confirmed. Change them here; bookings follow the room.</p>
+          <p class="hint">${I('info')} If a room number ever changes, edit it here; bookings follow the room, not the number.</p>
           <table class="tbl" data-rooms><thead><tr><th>Number</th><th>Type</th><th></th></tr></thead><tbody>
           ${s.rooms.map(r => `<tr data-rid="${r.id}"><td><input class="rno" value="${esc(r.no)}" style="height:36px;border:1px solid var(--line);border-radius:10px;padding:0 10px;width:110px" aria-label="Room number"></td>
             <td><select class="rty" style="height:36px;border:1px solid var(--line);border-radius:10px;padding:0 8px" aria-label="Room type">${Object.entries(S0.types).map(([k, v]) => `<option value="${k}"${k === r.type ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select></td>

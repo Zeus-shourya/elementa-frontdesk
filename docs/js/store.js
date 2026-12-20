@@ -16,7 +16,7 @@ window.H = (() => {
   const DEFAULT_SETTINGS = {
     hotel: { name: 'Elementa Farms', address: 'Murthal Road, opp. ASR CNG Filling Station, Rajiv Gandhi Colony, Sonipat, Haryana 131001',
              phone: '+91 91387 40110', email: 'sales@elementafarms.com', gstin: '' },
-    types: { sd: { name: 'Super Deluxe', rate: 4999, note: 'Jacuzzi' }, dx: { name: 'Deluxe', rate: 3999, note: '' } },
+    types: { sd: { name: 'Super Deluxe', rate: 5499, note: 'Jacuzzi' }, dx: { name: 'Deluxe', rate: 3999, note: '' } },
     checkTime: '11:00',        // check-in and check-out (user, 2026-12-19; was 12 PM)
     graceMin: 30,              // minutes after check-out time before a room shows "Late check-out"
     tax: { mode: 'none', rate: 5 },   // none | extra | included (rate in %)
@@ -25,7 +25,7 @@ window.H = (() => {
     idTypes: ['Aadhaar', 'Driving licence', 'Passport', 'Voter ID', 'PAN', 'Other'],
     extras: ['Extra bed', 'Food & drinks', 'Laundry', 'Early check-in', 'Late check-out', 'Room service', 'Damage', 'Other'],
     // reception login: ID + password; only the SHA-256 of 'ef-hotel:<id>:<password>' is kept (default given to the user 2026-12-19)
-    loginId: 'front desk', passHash: '482d9ec919038395404e85e9f1cbdecb85c2c473abc87d6e98b2c7cc1f5e7555', askPin: true, rev: 4,   // ID FRONT DESK (any case), password set by the user 2026-12-19
+    loginId: 'front desk', passHash: '482d9ec919038395404e85e9f1cbdecb85c2c473abc87d6e98b2c7cc1f5e7555', askPin: true, rev: 5,   // ID FRONT DESK (any case), password set by the user 2026-12-19
   };
   const blank = () => ({ v: VERSION, settings: clone(DEFAULT_SETTINGS), rooms: clone(DEFAULT_ROOMS), bookings: [], house: {}, log: [], seq: 0, backupAt: 0, createdAt: Date.now() });
 
@@ -95,6 +95,10 @@ window.H = (() => {
     if (savedRev < 4) {                                                          // placeholder names (SD-1, D-1 ...) become the real numbers once
       for (const r of S.rooms) if (ROOM_NO[r.id] && r.no === PLACEHOLDER(r.id)) r.no = ROOM_NO[r.id];
       S.settings.rev = 4;
+    }
+    if (savedRev < 5) {                                                          // Super Deluxe 4,999 -> 5,499 a night (user, 2026-12-20); a rate someone set by hand is kept
+      if (S.settings.types.sd && +S.settings.types.sd.rate === 4999) S.settings.types.sd.rate = 5499;
+      S.settings.rev = 5;
     }
   }
   function save(what) {

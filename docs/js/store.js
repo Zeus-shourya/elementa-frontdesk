@@ -201,7 +201,7 @@ window.H = (() => {
     const c = clash(d.roomId, d.from, d.to); check(!c, `${room(d.roomId).no} is not free: ${c}`);
     const b = {
       id: uid('b'), ref: newRef(), status: 'reserved', createdAt: Date.now(),
-      guest: { name: d.guest.name.trim(), phone: d.guest.phone.trim(), email: (d.guest.email || '').trim(), city: (d.guest.city || '').trim(),
+      guest: { name: d.guest.name.trim(), phone: d.guest.phone.trim(), email: (d.guest.email || '').trim(), city: (d.guest.city || '').trim(), address: (d.guest.address || '').trim(),
                idType: d.guest.idType || '', idNo: (d.guest.idNo || '').trim() },
       adults: +d.adults || 1, children: +d.children || 0, roomId: d.roomId, from: d.from, to: d.to,
       rate: Math.round(+d.rate), discount: Math.round(+d.discount || 0), extras: [], payments: [], tax: clone(set().tax),

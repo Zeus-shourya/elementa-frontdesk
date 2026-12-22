@@ -94,11 +94,11 @@ window.HR = (() => {
     const u = URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/csv' }));
     const a = document.createElement('a'); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 3000);
   }
-  const stayRow = x => { const bl = H.bill(x), g = x.guest; return { ref: x.ref, status: H.STATUS[x.status], name: g.name, phone: g.phone, email: g.email, city: g.city, id: g.idNo ? `${g.idType} ${g.idNo}` : '',
+  const stayRow = x => { const bl = H.bill(x), g = x.guest; return { ref: x.ref, status: H.STATUS[x.status], name: g.name, phone: g.phone, email: g.email, city: g.city, address: g.address || '', id: g.idNo ? `${g.idType} ${g.idNo}` : '',
     room: H.room(x.roomId).no, type: typeName(H.room(x.roomId).type), from: xday(x.from), to: xday(x.to), nights: bl.nights, adults: x.adults, children: x.children, rate: x.rate,
     roomt: bl.room, extras: bl.extras, discount: bl.discount, tax: bl.tax, total: bl.total, paid: bl.paid, due: bl.due, source: x.source, ota: x.otaRef || '', booked: xdate(x.createdAt),
     cin: x.checkedInAt ? xdate(x.checkedInAt) : null, cout: x.checkedOutAt ? xdate(x.checkedOutAt) : null, notes: x.notes || '' }; };
-  const STAY_COLS = [['Booking', 'ref', 10], ['Status', 'status', 13], ['Guest', 'name', 22], ['Mobile', 'phone', 15], ['Email', 'email', 22], ['City', 'city', 13], ['ID proof', 'id', 22],
+  const STAY_COLS = [['Booking', 'ref', 10], ['Status', 'status', 13], ['Guest', 'name', 22], ['Mobile', 'phone', 15], ['Email', 'email', 22], ['City', 'city', 13], ['Address', 'address', 38], ['ID proof', 'id', 22],
     ['Room', 'room', 8], ['Type', 'type', 13], ['Check-in', 'from', 12], ['Check-out', 'to', 12], ['Nights', 'nights', 8], ['Adults', 'adults', 8], ['Children', 'children', 9], ['Rate', 'rate', 10],
     ['Room charges', 'roomt', 13], ['Extras', 'extras', 10], ['Discount', 'discount', 10], ['GST', 'tax', 9], ['Total', 'total', 11], ['Paid', 'paid', 11], ['Balance', 'due', 11],
     ['Booked through', 'source', 18], ['Booking-site ID', 'ota', 16], ['Booked on', 'booked', 17], ['Arrived', 'cin', 17], ['Left', 'cout', 17], ['Notes', 'notes', 30]];

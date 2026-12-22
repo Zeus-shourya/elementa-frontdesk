@@ -20,7 +20,7 @@ Live at https://zeus-shourya.github.io/elementa-frontdesk/ (repo Zeus-shourya/el
 | Rooms | One box per room, coloured by status: Free, Arriving, In house, Leaving today, Late check-out (red, 30 min after 11 AM), Cleaning, Blocked. Side lists: arrivals, departures, guests who did not arrive, rooms to clean. Any date can be viewed. |
 | Calendar | Rooms down the side, 2 weeks or a month across; each stay is a bar. Click an empty square to book it. |
 | Bookings | Search by name, mobile, room, booking ID or ID number; filters for upcoming, arriving today, in house, balance due, checked out, cancelled. |
-| Guests | Every guest grouped by mobile number: details, ID proof, stays, nights, money paid, balance. Returning guests are filled in automatically when their number is typed. |
+| Guests | Every guest grouped by mobile number: details, address, ID proof, stays, nights, money paid, balance. Returning guests are filled in automatically when their number is typed. |
 | Payments | Every payment and refund with date, time, method (Cash, UPI, Card, Bank transfer, Paid on booking site) and note; totals per method; balances still to collect; Excel. |
 | Reports | Occupancy, room revenue, average rate, money received by method, by room type, by room, by booking source, nightly bars, stays list; Excel with 6 sheets. |
 | Settings | Room numbers and types, rates, check-in/out time, GST (not shown / included / added), bill details, PIN, backup and restore, daily copies, sample data. |
@@ -35,7 +35,7 @@ sent on WhatsApp from the booking.
 - A stay from 19 Dec to 21 Dec is 2 nights (19 Dec 11 AM to 21 Dec 11 AM).
 - Leaving early: the bill is for the nights stayed, at least one.
 - Arriving a day late: the stay is charged from the day of check-in.
-- Check-in needs a photo ID number.
+- Check-in needs a photo ID number. The guest's address can be written next to it (optional); it shows on the booking, the guest page, the invoice and the Excel report.
 - After check-out the room shows "Cleaning" until someone marks it clean.
 
 ## Where the data lives

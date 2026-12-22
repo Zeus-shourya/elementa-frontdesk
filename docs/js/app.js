@@ -185,14 +185,16 @@ window.APP = (() => {
     const m = new Map();
     for (const b of ST().bookings) {
       const k = phone10(b.guest.phone); if (k.length < 10) continue;
-      const g = m.get(k) || { key: k, stays: [], name: '', phone: '', email: '', city: '', idType: '', idNo: '' };
+      const g = m.get(k) || { key: k, stays: [], name: '', phone: '', email: '', city: '', address: '', idType: '', idNo: '' };
       g.stays.push(b);
-      if (!g.last || b.from >= g.last.from) { g.last = b; Object.assign(g, { name: b.guest.name, phone: b.guest.phone, email: b.guest.email || g.email, city: b.guest.city || g.city }); }
+      if (!g.last || b.from >= g.last.from) { g.last = b; Object.assign(g, { name: b.guest.name, phone: b.guest.phone, email: b.guest.email || g.email, city: b.guest.city || g.city, address: b.guest.address || g.address }); }
       if (b.guest.idNo) { g.idType = b.guest.idType; g.idNo = b.guest.idNo; }
       m.set(k, g);
     }
     return m;
   }
+  /* the address box takes several lines; it is kept as one line so tables, bills and Excel stay tidy */
+  const oneLine = s => s.split('\n').map(x => x.trim().replace(/,$/, '')).filter(Boolean).join(', ');
   function bookingForm(opts = {}) {
     const edit = opts.id ? H.booking(opts.id) : null;
     const S0 = SET(), t = today();
@@ -224,6 +226,7 @@ window.APP = (() => {
           <label class="f s2"><span>Email <i>optional</i></span><input name="email" type="email" value="${esc(g.email || '')}"></label>
           <label class="f"><span>ID type <i>can add at check-in</i></span><select name="idType"><option value="">–</option>${S0.idTypes.map(x => `<option${x === g.idType ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
           <label class="f"><span>ID number</span><input name="idNo" value="${esc(g.idNo || '')}"></label>
+          <label class="f s4"><span>Address <i>as on the ID, can add at check-in</i></span><textarea name="address" rows="2" autocomplete="off" placeholder="House no., street, area, city, state, PIN code">${esc(g.address || '')}</textarea></label>
           <div class="f s4 hint" data-returning></div>
         </div>
         <div class="sect">${I('list')} Booking</div>
@@ -280,6 +283,7 @@ window.APP = (() => {
         box.innerHTML = `${I('leaf')} Returning guest: <b>${esc(gx.name)}</b>, ${stays} earlier stay${stays === 1 ? '' : 's'}. Details filled in.`;
         if (!F('name').value) F('name').value = gx.name;
         if (!F('city').value) F('city').value = gx.city;
+        if (!F('address').value) F('address').value = gx.address;
         if (!F('email').value) F('email').value = gx.email;
         if (!F('idNo').value && gx.idNo) { F('idNo').value = gx.idNo; F('idType').value = gx.idType; }
       } else box.textContent = '';
@@ -289,7 +293,7 @@ window.APP = (() => {
       const d = {
         roomId: st.roomId, from: edit && edit.status === 'in' ? edit.from : F('from').value, to: F('to').value, rate: F('rate').value, discount: F('discount').value,
         adults: F('adults').value, children: F('children').value, source: F('source').value, otaRef: F('otaRef').value, notes: F('notes').value,
-        guest: { name: F('name').value, phone: F('phone').value, email: F('email').value, city: F('city').value, idType: F('idType').value, idNo: F('idNo').value },
+        guest: { name: F('name').value, phone: F('phone').value, email: F('email').value, city: F('city').value, address: oneLine(F('address').value), idType: F('idType').value, idNo: F('idNo').value },
         advance: F('advance') ? F('advance').value : 0, method: F('method') ? F('method').value : '',
       };
       try {
@@ -342,7 +346,7 @@ window.APP = (() => {
           <div><div class="sect" style="margin-top:0">${I('user')} Guest details</div><dl class="kv">
             <dt>Name</dt><dd>${esc(g.name)}</dd>
             <dt>Mobile</dt><dd><a href="tel:+91${phone10(g.phone)}">${esc(g.phone)}</a></dd>
-            <dt>Email</dt><dd>${esc(g.email || '–')}</dd><dt>City</dt><dd>${esc(g.city || '–')}</dd>
+            <dt>Email</dt><dd>${esc(g.email || '–')}</dd><dt>City</dt><dd>${esc(g.city || '–')}</dd><dt>Address</dt><dd>${esc(g.address || '–')}</dd>
             <dt>ID proof</dt><dd>${g.idNo ? `${esc(g.idType || 'ID')} · ${esc(g.idNo)}` : '<span style="color:#A35A12">Not recorded yet</span>'}</dd>
             <dt>Earlier stays</dt><dd>${(guestsIndex().get(phone10(g.phone)) || { stays: [] }).stays.filter(x => x.id !== b.id && x.status === 'out').length}</dd>
           </dl></div>
@@ -404,6 +408,7 @@ window.APP = (() => {
           <label class="f"><span>City</span><input name="city" value="${esc(g.city || '')}"></label>
           <label class="f"><span>ID type</span><select name="idType">${SET().idTypes.map(x => `<option${x === (g.idType || 'Aadhaar') ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
           <label class="f s2"><span>ID number</span><input name="idNo" value="${esc(g.idNo || '')}" autofocus></label>
+          <label class="f s4"><span>Address <i>as on the ID</i></span><textarea name="address" rows="2" autocomplete="off" placeholder="House no., street, area, city, state, PIN code">${esc(g.address || '')}</textarea></label>
           <label class="f"><span>Email <i>optional</i></span><input name="email" value="${esc(g.email || '')}"></label>
           <label class="f"><span>Adults</span><input type="number" name="adults" min="1" value="${b.adults}"></label>
           <label class="f"><span>Children</span><input type="number" name="children" min="0" value="${b.children}"></label>
@@ -418,7 +423,7 @@ window.APP = (() => {
     $('[data-go]', sheet).onclick = () => {
       if (!F('idNo').value.trim()) { $('.err', sheet).textContent = 'Enter the ID number (Aadhaar, driving licence, passport…).'; F('idNo').focus(); return; }
       try {
-        H.checkIn(id, { guest: { name: F('name').value.trim(), phone: F('phone').value.trim(), city: F('city').value.trim(), email: F('email').value.trim(), idType: F('idType').value, idNo: F('idNo').value.trim() },
+        H.checkIn(id, { guest: { name: F('name').value.trim(), phone: F('phone').value.trim(), city: F('city').value.trim(), address: oneLine(F('address').value), email: F('email').value.trim(), idType: F('idType').value, idNo: F('idNo').value.trim() },
           adults: F('adults').value, children: F('children').value, advance: F('adv').value, method: F('method').value });
         const who = F('name').value.trim(); close(); toast(`${who} checked in to ${r.no}`);
       } catch (e) { $('.err', sheet).textContent = e.message; }
@@ -489,7 +494,7 @@ window.APP = (() => {
     $('#print').innerHTML = `<div class="inv">
       <div class="inv-h"><img src="img/elementa-logo.png" alt="Elementa Farms"><div class="addr"><b>${esc(h.name)}</b><br>${esc(h.address)}<br>${esc(h.phone)} · ${esc(h.email)}${h.gstin ? `<br>GSTIN ${esc(h.gstin)}` : ''}</div></div>
       <h1>${title}</h1><div>No. <b>${b.ref}</b> · Date ${whenD(b.checkedOutAt || Date.now())}</div>
-      <div class="meta"><div><b>Guest</b><br>${esc(g.name)}<br>${esc(g.phone)}${g.email ? '<br>' + esc(g.email) : ''}${g.city ? '<br>' + esc(g.city) : ''}${g.idNo ? `<br>${esc(g.idType || 'ID')}: ${esc(g.idNo)}` : ''}</div>
+      <div class="meta"><div><b>Guest</b><br>${esc(g.name)}<br>${esc(g.phone)}${g.email ? '<br>' + esc(g.email) : ''}${g.address ? '<br>' + esc(g.address) : ''}${g.city && !(g.address || '').toLowerCase().includes(g.city.toLowerCase()) ? '<br>' + esc(g.city) : ''}${g.idNo ? `<br>${esc(g.idType || 'ID')}: ${esc(g.idNo)}` : ''}</div>
         <div><b>Stay</b><br>Room ${esc(r.no)} · ${esc(typeName(r.type))}<br>Check-in ${fmtL(b.from)}, ${T12()}<br>Check-out ${fmtL(b.to)}, ${T12()}<br>${bl.nights} night${bl.nights > 1 ? 's' : ''} · ${pax(b)}</div></div>
       <table><thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>
         <tr><td>Room charges · ${esc(typeName(r.type))} (${fmt(b.from)} – ${fmt(b.to)})</td><td class="r">${bl.nights}</td><td class="r">${inr(b.rate)}</td><td class="r">${inr(bl.room)}</td></tr>
@@ -562,7 +567,7 @@ window.APP = (() => {
       out: ['Checked out', b => b.status === 'out'], cancelled: ['Cancelled', b => b.status === 'cancelled' || b.status === 'noshow'], all: ['All', () => true],
     };
     let list = ST().bookings.filter(F[bkFilter][1]);
-    if (q) list = list.filter(b => [b.ref, b.guest.name, b.guest.phone, b.guest.city, b.guest.idNo, H.room(b.roomId).no, b.otaRef, b.source].join(' ').toLowerCase().includes(q));
+    if (q) list = list.filter(b => [b.ref, b.guest.name, b.guest.phone, b.guest.city, b.guest.address, b.guest.idNo, H.room(b.roomId).no, b.otaRef, b.source].join(' ').toLowerCase().includes(q));
     list.sort((a, b) => bkFilter === 'upcoming' || bkFilter === 'today' || bkFilter === 'in' ? (a.from < b.from ? -1 : 1) : (a.from > b.from ? -1 : a.from < b.from ? 1 : b.createdAt - a.createdAt));
     const shown = list.slice(0, 400);
     const tot = shown.reduce((s, b) => { const bl = H.bill(b); s.t += bl.total; s.p += bl.paid; s.d += Math.max(0, bl.due); return s; }, { t: 0, p: 0, d: 0 });
@@ -591,7 +596,7 @@ window.APP = (() => {
         due: g.stays.filter(b => ['in', 'out'].includes(b.status)).reduce((s, b) => s + Math.max(0, H.bill(b).due), 0),
         upcoming: g.stays.filter(b => b.status === 'reserved').length, lastDate: g.stays.reduce((m, b) => b.from > m ? b.from : m, '') });
     });
-    if (q) list = list.filter(g => [g.name, g.phone, g.city, g.email, g.idNo].join(' ').toLowerCase().includes(q));
+    if (q) list = list.filter(g => [g.name, g.phone, g.city, g.address, g.email, g.idNo].join(' ').toLowerCase().includes(q));
     list.sort((a, b) => a.lastDate > b.lastDate ? -1 : 1);
     $('#view').innerHTML = `
       <div class="page-head"><div><div class="kicker">${I('users')} Guests</div><h1>Guest <em>details</em></h1><div class="sub">${list.length} guest${list.length === 1 ? '' : 's'}, grouped by mobile number</div></div></div>
@@ -607,7 +612,7 @@ window.APP = (() => {
     const g = guestsIndex().get(key); if (!g) return;
     const stays = g.stays.slice().sort((a, b) => a.from > b.from ? -1 : 1);
     open(`${head(`${esc(g.name)}`)}<div class="sb"><dl class="kv"><dt>Mobile</dt><dd><a href="tel:+91${key}">${esc(g.phone)}</a> · <a href="https://wa.me/91${key}" target="_blank" rel="noopener">WhatsApp</a></dd>
-      <dt>Email</dt><dd>${esc(g.email || '–')}</dd><dt>City</dt><dd>${esc(g.city || '–')}</dd><dt>ID proof</dt><dd>${g.idNo ? `${esc(g.idType)} · ${esc(g.idNo)}` : '–'}</dd></dl>
+      <dt>Email</dt><dd>${esc(g.email || '–')}</dd><dt>City</dt><dd>${esc(g.city || '–')}</dd><dt>Address</dt><dd>${esc(g.address || '–')}</dd><dt>ID proof</dt><dd>${g.idNo ? `${esc(g.idType)} · ${esc(g.idNo)}` : '–'}</dd></dl>
       <div class="sect">Stays</div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Booking</th><th>Room</th><th>Stay</th><th class="r">Total</th><th class="r">Paid</th><th>Status</th></tr></thead><tbody>
       ${stays.map(b => { const bl = H.bill(b); return `<tr class="click" data-open="${b.id}"><td><b>${b.ref}</b></td><td>${esc(H.room(b.roomId).no)}</td><td>${fmt(b.from)} – ${fmt(b.to)} · ${bl.nights}n</td><td class="r num">${inr(bl.total)}</td><td class="r num">${inr(bl.paid)}</td><td>${statusChip(b)}</td></tr>`; }).join('')}</tbody></table></div></div>
       <div class="sf"><button class="btn gold" type="button" data-newguest="${key}">${I('plus')} New booking for ${esc(g.name.split(' ')[0])}</button></div>`);

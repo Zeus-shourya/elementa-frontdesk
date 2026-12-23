@@ -19,13 +19,13 @@ window.H = (() => {
     types: { sd: { name: 'Super Deluxe', rate: 5499, note: 'Jacuzzi' }, dx: { name: 'Deluxe', rate: 3999, note: '' } },
     checkTime: '11:00',        // check-in and check-out (user, 2026-12-19; was 12 PM)
     graceMin: 30,              // minutes after check-out time before a room shows "Late check-out"
-    tax: { mode: 'none', rate: 5 },   // none | extra | included (rate in %)
+    tax: { mode: 'extra', rate: 5 },   // none | extra | included (rate in %); 5% added on every bill (user, 2026-12-23)
     sources: ['Walk-in', 'Phone call', 'WhatsApp', 'Website', 'MakeMyTrip / Goibibo', 'Booking.com', 'Agoda', 'Airbnb', 'Corporate', 'Banquet guest', 'Other'],
     methods: ['Cash', 'UPI', 'Card', 'Bank transfer', 'Paid on booking site'],
     idTypes: ['Aadhaar', 'Driving licence', 'Passport', 'Voter ID', 'PAN', 'Other'],
     extras: ['Extra bed', 'Food & drinks', 'Laundry', 'Early check-in', 'Late check-out', 'Room service', 'Damage', 'Other'],
     // reception login: ID + password; only the SHA-256 of 'ef-hotel:<id>:<password>' is kept (default given to the user 2026-12-19)
-    loginId: 'front desk', passHash: '482d9ec919038395404e85e9f1cbdecb85c2c473abc87d6e98b2c7cc1f5e7555', askPin: true, rev: 5,   // ID FRONT DESK (any case), password set by the user 2026-12-19
+    loginId: 'front desk', passHash: '482d9ec919038395404e85e9f1cbdecb85c2c473abc87d6e98b2c7cc1f5e7555', askPin: true, rev: 6,   // ID FRONT DESK (any case), password set by the user 2026-12-19
   };
   const blank = () => ({ v: VERSION, settings: clone(DEFAULT_SETTINGS), rooms: clone(DEFAULT_ROOMS), bookings: [], house: {}, log: [], seq: 0, backupAt: 0, createdAt: Date.now() });
 
@@ -99,6 +99,12 @@ window.H = (() => {
     if (savedRev < 5) {                                                          // Super Deluxe 4,999 -> 5,499 a night (user, 2026-12-20); a rate someone set by hand is kept
       if (S.settings.types.sd && +S.settings.types.sd.rate === 4999) S.settings.types.sd.rate = 5499;
       S.settings.rev = 5;
+    }
+    if (savedRev < 6) {                                                          // 5% GST on every bill (user, 2026-12-23); bills already closed stay as they were given
+      const before = clone(S.settings.tax);
+      S.settings.tax = clone(d.tax);
+      for (const b of S.bookings) b.tax = ACTIVE.includes(b.status) ? clone(d.tax) : b.tax || before;
+      S.settings.rev = 6;
     }
   }
   function save(what) {
@@ -244,15 +250,35 @@ window.H = (() => {
     save(`Checked in ${b.ref}: ${b.guest.name} to ${room(b.roomId).no}`);
     return b;
   }
+  // the stay's last day for a guest who left at `at`: nights follow the real check-out date, at least one
+  function leaveOn(b, at) {
+    const min = x => Math.floor(x / 6e4), d = Number.isFinite(at) ? iso(new Date(at)) : '';
+    check(d, 'Choose the check-out date and time.');
+    check(min(at) <= min(Date.now()), 'The check-out time is in the future.');
+    check(d >= b.from && (!b.checkedInAt || min(at) >= min(b.checkedInAt)), 'The check-out is before the guest checked in.');
+    if (b.checkedOutAt && d === iso(new Date(b.checkedOutAt))) return b.to;   // only the time was corrected
+    const to = d > b.from ? d : addDays(b.from, 1);
+    const c = to > b.to && S.bookings.find(x => x.id !== b.id && x.roomId === b.roomId && ['in', 'out'].includes(x.status) && overlaps(b.to, to, x.from, x.to));
+    check(!c, `${room(b.roomId).no} was taken by ${c ? `${c.guest.name} (${fmt(c.from)} – ${fmt(c.to)}, ${c.ref})` : ''} then.`);
+    return to;
+  }
+  const stamp = ts => new Date(ts).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  function changeCheckOut(id, at) {
+    const b = booking(id); check(b && b.status === 'out', 'This guest has not checked out.');
+    const to = leaveOn(b, at), was = b.checkedOutAt;
+    b.to = to; b.checkedOutAt = at;
+    save(`Check-out of ${b.ref} changed from ${stamp(was)} to ${stamp(at)}: ${b.guest.name}`);
+    return b;
+  }
   function checkOut(id, d = {}) {
     const b = booking(id); check(b && b.status === 'in', 'This guest is not checked in.');
-    const t = today();
-    if (b.to > t) b.to = t > b.from ? t : addDays(b.from, 1);   // left early: charge the nights stayed (at least one)
+    const at = d.at === undefined ? Date.now() : d.at;
+    b.to = leaveOn(b, at);
     if (+d.pay > 0) b.payments.push({ id: uid('p'), amt: Math.round(+d.pay), method: d.method || 'Cash', at: Date.now(), note: 'At check-out' });
-    b.status = 'out'; b.checkedOutAt = Date.now();
+    b.status = 'out'; b.checkedOutAt = at;
     S.house[b.roomId] = Object.assign({}, S.house[b.roomId], { dirty: true });
     const bl = bill(b);
-    save(`Checked out ${b.ref}: ${b.guest.name} from ${room(b.roomId).no}` + (bl.due > 0 ? `, ${inr(bl.due)} still due` : ''));
+    save(`Checked out ${b.ref}: ${b.guest.name} from ${room(b.roomId).no}, ${stamp(at)}` + (bl.due > 0 ? `, ${inr(bl.due)} still due` : ''));
     return b;
   }
   function cancel(id, reason, noShow) {
@@ -363,7 +389,7 @@ window.H = (() => {
         if (R(3) === 0) b.extras.push({ id: uid('x'), t: 'Food & drinks', amt: 400 + R(12) * 100, at: b.checkedOutAt });
         const due = bill(b).due; if (due > 0) b.payments.push({ id: uid('p'), amt: due, method: set().methods[R(3)], at: b.checkedOutAt, note: 'At check-out' });
       } else if (m.from < t || (m.from === t && R(2))) {   // in house now
-        b.status = 'in'; b.checkedInAt = parse(m.from).getTime() + 13 * 36e5;
+        b.status = 'in'; b.checkedInAt = Math.min(Date.now() - 6e4, parse(m.from).getTime() + 13 * 36e5);
       }
     }
     for (const r of S.rooms) if (!S.bookings.some(b => b.roomId === r.id && b.status === 'in') && R(4) === 0) S.house[r.id] = Object.assign({}, S.house[r.id], { dirty: true });
@@ -428,7 +454,7 @@ window.H = (() => {
     load, on, save, flush, snapshots, restoreSnapshot, get state() { return S; },
     today, addDays, nights, dayList, parse, iso, fmt, fmtW, fmtL, time12, inr, digits, uid,
     rooms, room, typeOf, booking, forRoom, STATUS, ACTIVE, clash, freeRooms, roomState, blockOf, bill,
-    createBooking, updateBooking, checkIn, checkOut, cancel, addPayment, refund, removePayment, addExtra, removeExtra, setDiscount,
+    createBooking, updateBooking, checkIn, checkOut, changeCheckOut, leaveOn, cancel, addPayment, refund, removePayment, addExtra, removeExtra, setDiscount,
     markClean, block, unblock, saveSettings, saveRooms, setLogin, loginOk, exportJson, importJson, wipe, sample, clearSample, report,
     settings: set,
   };

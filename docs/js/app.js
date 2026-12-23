@@ -324,6 +324,7 @@ window.APP = (() => {
     const acts = [
       b.status === 'reserved' && `<button class="btn leaf" type="button" data-in="${b.id}">${I('in')} Check in</button>`,
       b.status === 'in' && `<button class="btn dark" type="button" data-out="${b.id}">${I('out')} Check out</button>`,
+      b.status === 'out' && `<button class="btn" type="button" data-editout="${b.id}">${I('edit')} Edit check-out time</button>`,
       H.ACTIVE.includes(b.status) && `<button class="btn" type="button" data-edit="${b.id}">${I('edit')} Change dates / room</button>`,
       `<button class="btn" type="button" data-print="${b.id}">${I('print')} ${b.status === 'out' ? 'Print invoice' : 'Print bill'}</button>`,
       `<button class="btn" type="button" data-wa="${b.id}">${I('wa')} WhatsApp ${b.status === 'reserved' ? 'confirmation' : 'bill'}</button>`,
@@ -430,49 +431,93 @@ window.APP = (() => {
     };
   }
 
+  /* check-out date and time: now unless the front desk corrects it */
+  const hm = ts => new Date(ts).toTimeString().slice(0, 5);
+  const leftFields = at => `<label class="f s2"><span>Check-out date</span><input type="date" name="odate" value="${H.iso(new Date(at))}" max="${today()}"></label>
+    <label class="f s2"><span>Check-out time</span><input type="time" name="otime" value="${hm(at)}"></label>`;
+  const readLeft = () => { const d = $('[name=odate]', sheet).value, t = $('[name=otime]', sheet).value; return d && t ? new Date(`${d}T${t}`).getTime() : NaN; };
+  const nightsText = n => `${n} night${n > 1 ? 's' : ''}`;
+
   /* check-out with the bill */
-  function checkOutForm(id) {
-    const b = H.booking(id), r = H.room(b.roomId), t = today();
-    const early = b.to > t;
-    const preview = early ? Object.assign({}, b, { to: t > b.from ? t : addDays(b.from, 1) }) : b;
-    const bl = H.bill(preview);
-    const [hh, mm] = SET().checkTime.split(':').map(Number), nowM = new Date().getHours() * 60 + new Date().getMinutes();
-    const late = b.to < t || (b.to === t && nowM > hh * 60 + mm + (+SET().graceMin || 0));
+  function checkOutForm(id, keep = {}) {
+    const b = H.booking(id), r = H.room(b.roomId);
+    let prev = b, bl = H.bill(b), payTouched = keep.pay !== undefined;
     open(`${head(`Check out <em>${esc(b.guest.name)}</em>`)}
       <div class="sb">
-        <p class="muted">${esc(r.no)} · ${fmtW(b.from)} – ${fmtW(preview.to)} · ${b.ref}</p>
-        ${early ? `<p class="hint" style="color:#A35A12">${I('info')} Leaving early: booked till ${fmt(b.to)}; the bill is for ${bl.nights} night${bl.nights > 1 ? 's' : ''}.</p>` : ''}
-        ${bl.due < 0 ? `<p class="hint" style="color:var(--leaf)">${I('info')} The guest has paid ${inr(-bl.due)} more than the bill. Give it back, then record it with Refund on the booking.</p>` : ''}
-        ${late ? `<p class="hint" style="color:var(--red)">${I('clock')} Past the ${T12()} check-out. Add a late check-out charge below if your policy has one.</p>` : ''}
+        <p class="muted" data-stay></p>
+        <div class="fg" style="margin-top:10px">${leftFields(keep.at || Date.now())}</div>
+        <div data-hints style="margin-top:10px"></div>
         <div class="grid2" style="margin-top:12px">
-          <div class="sum">${moneyLines(bl, preview)}</div>
+          <div class="sum" data-sum></div>
           <div>
             <div class="panel" style="padding:14px"><b style="color:var(--ink)">Add a charge before closing</b>
               <div class="fg" style="grid-template-columns:1.4fr 1fr;margin-top:8px">
-                <label class="f"><span>Item</span><select name="xt">${SET().extras.map(x => `<option${late && x === 'Late check-out' ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
+                <label class="f"><span>Item</span><select name="xt">${SET().extras.map(x => `<option>${esc(x)}</option>`).join('')}</select></label>
                 <label class="f"><span>Amount (₹)</span><input type="number" name="xamt" min="1"></label></div>
               <button class="btn sm" type="button" data-addx style="margin-top:10px">${I('plus')} Add</button></div>
             <div class="panel" style="padding:14px;margin-top:12px"><b style="color:var(--ink)">Collect the balance</b>
               <div class="fg" style="grid-template-columns:1fr 1fr;margin-top:8px">
-                <label class="f"><span>Amount (₹)</span><input type="number" name="pay" min="0" value="${Math.max(0, bl.due)}"></label>
-                <label class="f"><span>Paid by</span><select name="method">${SET().methods.map(x => `<option>${esc(x)}</option>`).join('')}</select></label></div></div>
+                <label class="f"><span>Amount (₹)</span><input type="number" name="pay" min="0" value="${keep.pay ?? ''}"></label>
+                <label class="f"><span>Paid by</span><select name="method">${SET().methods.map(x => `<option${x === keep.method ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label></div></div>
           </div>
         </div>
         <div class="err"></div>
       </div>
-      <div class="sf"><button class="btn" type="button" data-x>Cancel</button><button class="btn" type="button" data-print="${b.id}">${I('print')} Print bill</button>
+      <div class="sf"><button class="btn" type="button" data-x>Cancel</button><button class="btn" type="button" data-printout>${I('print')} Print bill</button>
         <button class="btn dark" type="button" data-go>${I('out')} Check out</button></div>`);
-    const F = n => $(`[name=${n}]`, sheet);
-    $('[data-addx]', sheet).onclick = () => { try { H.addExtra(id, F('xt').value, F('xamt').value); checkOutForm(id); toast('Charge added'); } catch (e) { $('.err', sheet).textContent = e.message; } };
+    const F = n => $(`[name=${n}]`, sheet), err = m => { $('.err', sheet).textContent = m; };
+    function refresh() {
+      const at = readLeft(); let ok = true; err('');
+      try { prev = Object.assign({}, b, { to: H.leaveOn(b, at), checkedOutAt: at }); } catch (e) { ok = false; err(e.message); }
+      $('[data-go]', sheet).disabled = $('[data-printout]', sheet).disabled = !ok;
+      if (!ok) { $('[data-hints]', sheet).textContent = ''; return; }
+      bl = H.bill(prev);
+      const day = H.iso(new Date(at)), [hh, mm] = SET().checkTime.split(':').map(Number), [h, m] = hm(at).split(':').map(Number);
+      const late = day >= b.to && h * 60 + m > hh * 60 + mm + (+SET().graceMin || 0);
+      $('[data-stay]', sheet).textContent = `${r.no} · ${fmtW(b.from)} – ${fmtW(prev.to)} · ${nightsText(bl.nights)} · ${b.ref}`;
+      $('[data-hints]', sheet).innerHTML = `
+        ${prev.to < b.to ? `<p class="hint" style="color:#A35A12">${I('info')} Leaving early: booked till ${fmt(b.to)}; the bill is for ${nightsText(bl.nights)}.</p>` : ''}
+        ${prev.to > b.to ? `<p class="hint" style="color:#A35A12">${I('info')} Stayed past the booking (till ${fmt(b.to)}); the bill is now for ${nightsText(bl.nights)}. If the guest left earlier, correct the date above.</p>` : ''}
+        ${bl.due < 0 ? `<p class="hint" style="color:var(--leaf)">${I('info')} The guest has paid ${inr(-bl.due)} more than the bill. Give it back, then record it with Refund on the booking.</p>` : ''}
+        ${late ? `<p class="hint" style="color:var(--red)">${I('clock')} Past the ${T12()} check-out. Add a late check-out charge below if your policy has one.</p>` : ''}`;
+      $('[data-sum]', sheet).innerHTML = moneyLines(bl, prev);
+      if (!payTouched) F('pay').value = Math.max(0, bl.due);
+    }
+    ['odate', 'otime'].forEach(n => F(n).addEventListener('change', refresh));
+    F('pay').addEventListener('input', () => { payTouched = true; });
+    refresh();
+    if ($('[data-hints]', sheet).textContent.includes('late check-out') && SET().extras.includes('Late check-out')) F('xt').value = 'Late check-out';
+    $('[data-printout]', sheet).onclick = () => invoice(id, prev);
+    $('[data-addx]', sheet).onclick = () => { try { const at = readLeft(); H.addExtra(id, F('xt').value, F('xamt').value); checkOutForm(id, { at: at || undefined, method: F('method').value }); toast('Charge added'); } catch (e) { err(e.message); } };
     $('[data-go]', sheet).onclick = () => {
       const pay = +F('pay').value || 0, left = bl.due - pay;
       if (left > 0 && !confirm(`${inr(left)} will remain unpaid on this bill. Check out anyway?`)) return;
       try {
-        H.checkOut(id, { pay, method: F('method').value }); close();
+        H.checkOut(id, { at: readLeft(), pay, method: F('method').value }); close();
         toast(`${b.guest.name} checked out. ${r.no} is now marked for cleaning.`);
         bookingView(id);
-      } catch (e) { $('.err', sheet).textContent = e.message; }
+      } catch (e) { err(e.message); }
     };
+  }
+  /* correct the check-out of a guest who has already left */
+  function editCheckOut(id) {
+    const b = H.booking(id), was = H.bill(b);
+    open(`${head(`Check-out of <em>${esc(b.guest.name)}</em>`)}<div class="sb"><p class="muted">${esc(H.room(b.roomId).no)} · arrived ${b.checkedInAt ? when(b.checkedInAt) : fmtW(b.from)} · ${b.ref}</p>
+      <div class="fg" style="margin-top:10px">${leftFields(b.checkedOutAt)}</div><p class="hint" data-hints style="margin-top:12px"></p><div class="err"></div></div>
+      <div class="sf"><button class="btn" type="button" data-back>Cancel</button><button class="btn gold" type="button" data-go>${I('check')} Save</button></div>`, 'narrow');
+    const go = $('[data-go]', sheet), err = $('.err', sheet), hint = $('[data-hints]', sheet);
+    const refresh = () => {
+      err.textContent = hint.textContent = ''; go.disabled = false;
+      try {
+        const bl = H.bill(Object.assign({}, b, { to: H.leaveOn(b, readLeft()) }));
+        hint.textContent = bl.nights === was.nights ? `The bill stays ${inr(was.total)} for ${nightsText(was.nights)}.`
+          : `The bill changes from ${nightsText(was.nights)} (${inr(was.total)}) to ${nightsText(bl.nights)} (${inr(bl.total)}).${bl.due > 0 ? ` ${inr(bl.due)} to collect.` : bl.due < 0 ? ` ${inr(-bl.due)} to refund.` : ''}`;
+      } catch (e) { err.textContent = e.message; go.disabled = true; }
+    };
+    ['odate', 'otime'].forEach(n => $(`[name=${n}]`, sheet).addEventListener('change', refresh));
+    refresh();
+    $('[data-back]', sheet).onclick = () => bookingView(id);
+    go.onclick = () => { try { H.changeCheckOut(id, readLeft()); toast('Check-out time saved'); bookingView(id); } catch (e) { err.textContent = e.message; } };
   }
 
   function cancelForm(id) {
@@ -487,15 +532,15 @@ window.APP = (() => {
   /* =====================================================================
      INVOICE (print) and WhatsApp
      ===================================================================== */
-  function invoice(id) {
-    const b = H.booking(id), r = H.room(b.roomId), bl = H.bill(b), h = SET().hotel, g = b.guest;
+  function invoice(id, as) {        // `as`: the bill as it will be with the check-out being entered
+    const b = as || H.booking(id), r = H.room(b.roomId), bl = H.bill(b), h = SET().hotel, g = b.guest;
     const tax = h.gstin && bl.taxMode !== 'none';
     const title = b.status === 'out' ? (tax ? 'Tax invoice' : 'Invoice') : b.status === 'reserved' ? 'Booking confirmation' : 'Running bill';
     $('#print').innerHTML = `<div class="inv">
       <div class="inv-h"><img src="img/elementa-logo.png" alt="Elementa Farms"><div class="addr"><b>${esc(h.name)}</b><br>${esc(h.address)}<br>${esc(h.phone)} · ${esc(h.email)}${h.gstin ? `<br>GSTIN ${esc(h.gstin)}` : ''}</div></div>
       <h1>${title}</h1><div>No. <b>${b.ref}</b> · Date ${whenD(b.checkedOutAt || Date.now())}</div>
       <div class="meta"><div><b>Guest</b><br>${esc(g.name)}<br>${esc(g.phone)}${g.email ? '<br>' + esc(g.email) : ''}${g.address ? '<br>' + esc(g.address) : ''}${g.city && !(g.address || '').toLowerCase().includes(g.city.toLowerCase()) ? '<br>' + esc(g.city) : ''}${g.idNo ? `<br>${esc(g.idType || 'ID')}: ${esc(g.idNo)}` : ''}</div>
-        <div><b>Stay</b><br>Room ${esc(r.no)} · ${esc(typeName(r.type))}<br>Check-in ${fmtL(b.from)}, ${T12()}<br>Check-out ${fmtL(b.to)}, ${T12()}<br>${bl.nights} night${bl.nights > 1 ? 's' : ''} · ${pax(b)}</div></div>
+        <div><b>Stay</b><br>Room ${esc(r.no)} · ${esc(typeName(r.type))}<br>Check-in ${fmtL(b.from)}, ${T12()}<br>Check-out ${b.checkedOutAt ? `${fmtL(H.iso(new Date(b.checkedOutAt)))}, ${H.time12(hm(b.checkedOutAt))}` : `${fmtL(b.to)}, ${T12()}`}<br>${bl.nights} night${bl.nights > 1 ? 's' : ''} · ${pax(b)}</div></div>
       <table><thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>
         <tr><td>Room charges · ${esc(typeName(r.type))} (${fmt(b.from)} – ${fmt(b.to)})</td><td class="r">${bl.nights}</td><td class="r">${inr(b.rate)}</td><td class="r">${inr(bl.room)}</td></tr>
         ${(b.extras || []).map(x => `<tr><td>${esc(x.t)} <span style="color:#8a7d73">(${whenD(x.at)})</span></td><td class="r">1</td><td class="r">${inr(x.amt)}</td><td class="r">${inr(x.amt)}</td></tr>`).join('')}
@@ -514,7 +559,7 @@ window.APP = (() => {
     const lines = b.status === 'reserved' ? [
       `Hello ${b.guest.name}, your stay at ${h.name} is confirmed.`, ``, `Booking: ${b.ref}`, `Room: ${typeName(r.type)} (${r.no})`,
       `Check-in: ${fmtW(b.from)}, ${T12()}`, `Check-out: ${fmtW(b.to)}, ${T12()}`, `${bl.nights} night${bl.nights > 1 ? 's' : ''} · ${pax(b)}`,
-      `Total: ${inr(bl.total)}`, bl.paid ? `Advance received: ${inr(bl.paid)}` : '', bl.due > 0 ? `Balance at check-in: ${inr(bl.due)}` : 'Fully paid',
+      `Total: ${inr(bl.total)}${bl.taxMode === 'none' ? '' : ` (including ${bl.taxRate}% GST)`}`, bl.paid ? `Advance received: ${inr(bl.paid)}` : '', bl.due > 0 ? `Balance at check-in: ${inr(bl.due)}` : 'Fully paid',
       ``, `Please carry a photo ID. Reception: ${h.phone}`, `Location: Murthal Road, Sonipat · elementafarms.com`,
     ] : [
       `Hello ${b.guest.name}, thank you for staying at ${h.name}.`, ``, `Bill ${b.ref}: ${typeName(r.type)} (${r.no})`, `${fmt(b.from)} – ${fmt(b.to)}, ${bl.nights} night${bl.nights > 1 ? 's' : ''}`,
@@ -682,10 +727,10 @@ window.APP = (() => {
             ${Object.entries(S0.types).map(([k, v]) => `<label class="f"><span>${esc(v.name)} · ₹ a night</span><input type="number" data-rate="${k}" value="${v.rate}" min="0"></label>`).join('')}
             <label class="f"><span>Check-in &amp; check-out time</span><input type="time" data-set="checkTime" value="${S0.checkTime}"></label>
             <label class="f"><span>Late after (minutes)</span><input type="number" data-set="graceMin" value="${S0.graceMin}" min="0"></label>
-            <label class="f"><span>GST on rooms</span><select data-tax="mode"><option value="none"${S0.tax.mode === 'none' ? ' selected' : ''}>Not shown</option><option value="included"${S0.tax.mode === 'included' ? ' selected' : ''}>Included in the rate</option><option value="extra"${S0.tax.mode === 'extra' ? ' selected' : ''}>Added on top</option></select></label>
+            <label class="f"><span>GST on bills</span><select data-tax="mode"><option value="none"${S0.tax.mode === 'none' ? ' selected' : ''}>Not shown</option><option value="included"${S0.tax.mode === 'included' ? ' selected' : ''}>Included in the rate</option><option value="extra"${S0.tax.mode === 'extra' ? ' selected' : ''}>Added on top</option></select></label>
             <label class="f"><span>GST rate (%)</span><input type="number" data-tax="rate" value="${S0.tax.rate}" min="0" step="0.5"></label>
           </div>
-          <p class="hint" style="margin-top:10px">New rates apply to new bookings; saved bookings keep their rate. Confirm the GST setting with your accountant.</p>
+          <p class="hint" style="margin-top:10px">New rates and GST settings apply to new bookings; saved bookings keep theirs.</p>
           <div class="sect">Bill details</div>
           <div class="fg" style="grid-template-columns:1fr 1fr">
             <label class="f"><span>Name</span><input data-hotel="name" value="${esc(S0.hotel.name)}"></label><label class="f"><span>Phone</span><input data-hotel="phone" value="${esc(S0.hotel.phone)}"></label>
@@ -765,7 +810,7 @@ window.APP = (() => {
      CLICKS (one listener for the page and the modal)
      ===================================================================== */
   document.addEventListener('click', e => {
-    const a = e.target.closest('[data-act],[data-room],[data-open],[data-in],[data-out],[data-clean],[data-dirty],[data-block],[data-unblock],[data-newroom],[data-edit],[data-cancel],[data-print],[data-wa],[data-cell],[data-roompanel],[data-day],[data-calmove],[data-caldays],[data-bkf],[data-guest],[data-newguest],[data-payp],[data-paym]');
+    const a = e.target.closest('[data-act],[data-room],[data-open],[data-in],[data-out],[data-clean],[data-dirty],[data-block],[data-unblock],[data-newroom],[data-edit],[data-editout],[data-cancel],[data-print],[data-wa],[data-cell],[data-roompanel],[data-day],[data-calmove],[data-caldays],[data-bkf],[data-guest],[data-newguest],[data-payp],[data-paym]');
     if (!a) return;
     const d = a.dataset;
     if (d.act === 'new') return bookingForm();
@@ -782,6 +827,7 @@ window.APP = (() => {
     if (d.unblock) { guard(() => H.unblock(d.unblock)); roomPanel(d.unblock); toast('Room unblocked'); return; }
     if (d.newroom) return bookingForm({ roomId: d.newroom, from: view === 'rooms' ? boardDate : today() });
     if (d.edit) return bookingForm({ id: d.edit });
+    if (d.editout) return editCheckOut(d.editout);
     if (d.cancel) return cancelForm(d.cancel);
     if (d.print) return invoice(d.print);
     if (d.wa) return whatsapp(d.wa);

@@ -19,13 +19,13 @@ window.H = (() => {
     types: { sd: { name: 'Super Deluxe', rate: 5499, note: 'Jacuzzi' }, dx: { name: 'Deluxe', rate: 3999, note: '' } },
     checkTime: '11:00',        // check-in and check-out (user, 2026-12-19; was 12 PM)
     graceMin: 30,              // minutes after check-out time before a room shows "Late check-out"
-    tax: { mode: 'extra', rate: 5 },   // none | extra | included (rate in %); 5% added on every bill (user, 2026-12-23)
+    tax: { mode: 'included', rate: 5 },   // none | extra | included (rate in %); prices already include the 5% (user, 2026-12-23)
     sources: ['Walk-in', 'Phone call', 'WhatsApp', 'Website', 'MakeMyTrip / Goibibo', 'Booking.com', 'Agoda', 'Airbnb', 'Corporate', 'Banquet guest', 'Other'],
     methods: ['Cash', 'UPI', 'Card', 'Bank transfer', 'Paid on booking site'],
     idTypes: ['Aadhaar', 'Driving licence', 'Passport', 'Voter ID', 'PAN', 'Other'],
     extras: ['Extra bed', 'Food & drinks', 'Laundry', 'Early check-in', 'Late check-out', 'Room service', 'Damage', 'Other'],
     // reception login: ID + password; only the SHA-256 of 'ef-hotel:<id>:<password>' is kept (default given to the user 2026-12-19)
-    loginId: 'front desk', passHash: '482d9ec919038395404e85e9f1cbdecb85c2c473abc87d6e98b2c7cc1f5e7555', askPin: true, rev: 7,   // ID FRONT DESK (any case), password set by the user 2026-12-19
+    loginId: 'front desk', passHash: '482d9ec919038395404e85e9f1cbdecb85c2c473abc87d6e98b2c7cc1f5e7555', askPin: true, rev: 8,   // ID FRONT DESK (any case), password set by the user 2026-12-19
   };
   const blank = () => ({ v: VERSION, settings: clone(DEFAULT_SETTINGS), rooms: clone(DEFAULT_ROOMS), bookings: [], house: {}, log: [], seq: 0, backupAt: 0, createdAt: Date.now() });
 
@@ -109,6 +109,11 @@ window.H = (() => {
     if (savedRev < 7) {                                                          // GST number from the client (2026-12-23); one typed in by hand is kept
       if (!S.settings.hotel.gstin) S.settings.hotel.gstin = d.hotel.gstin;
       S.settings.rev = 7;
+    }
+    if (savedRev < 8) {                                                          // prices include the GST instead of adding it (user, 2026-12-23); closed bills stay as they were given
+      if (S.settings.tax.mode === 'extra') S.settings.tax.mode = 'included';
+      for (const b of S.bookings) if (ACTIVE.includes(b.status) && b.tax && b.tax.mode === 'extra') b.tax.mode = 'included';
+      S.settings.rev = 8;
     }
   }
   function save(what) {

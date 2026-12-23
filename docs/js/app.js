@@ -578,7 +578,7 @@ window.APP = (() => {
     ] : [
       `Hello ${b.guest.name}, thank you for staying at ${h.name}.`, ``, `Bill ${b.ref}: ${typeName(r.type)} (${r.no})`, `${fmt(b.from)} – ${fmt(b.to)}, ${bl.nights} night${bl.nights > 1 ? 's' : ''}`,
       `Room: ${bl.nights} × ${inr(b.rate)} = ${inr(bl.room)}`, ...(b.extras || []).map(x => `${x.t}: ${inr(x.amt)}`), bl.discount ? `Discount: −${inr(bl.discount)}` : '',
-      bl.taxMode === 'extra' ? `GST ${bl.taxRate}%: ${inr(bl.tax)}` : '', `Total: ${inr(bl.total)}`,
+      bl.taxMode === 'extra' ? `GST ${bl.taxRate}%: ${inr(bl.tax)}` : '', `Total: ${inr(bl.total)}${bl.taxMode === 'included' ? ` (includes GST ${bl.taxRate}%: ${inr(bl.tax)})` : ''}`,
       ...(b.payments || []).map(p => `${p.amt < 0 ? 'Refund' : 'Paid'} ${inr(Math.abs(p.amt))} by ${p.method} (${whenD(p.at)})`),
       bl.due > 0 ? `Balance due: ${inr(bl.due)}` : 'Paid in full. ', ``, `We hope to see you again!`,
     ];

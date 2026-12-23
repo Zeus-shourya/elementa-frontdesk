@@ -33,7 +33,7 @@ sent on WhatsApp from the booking.
 
 - A room can't be booked twice for the same night, or while it is blocked.
 - A stay from 19 Dec to 21 Dec is 2 nights (19 Dec 11 AM to 21 Dec 11 AM).
-- 5% GST is added on top of every bill: room, extras, less discount (Settings > GST). Bills closed before 2026-12-23 were left without it.
+- Prices include 5% GST: the bill total is the price itself and shows the GST inside it (Settings > GST). Bills already closed keep the GST they were given with.
 - The check-out date and time can be edited while checking out, and later with "Edit check-out time" on the booking. The nights billed follow the check-out date, at least one; it can't be in the future or before check-in.
 - Arriving a day late: the stay is charged from the day of check-in.
 - Check-in needs a photo ID number. The guest's address can be written next to it (optional); it shows on the booking, the guest page, the invoice and the Excel report.

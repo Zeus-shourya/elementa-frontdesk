@@ -15,7 +15,7 @@ window.H = (() => {
   ];
   const DEFAULT_SETTINGS = {
     hotel: { name: 'Elementa Farms', address: 'Murthal Road, opp. ASR CNG Filling Station, Rajiv Gandhi Colony, Sonipat, Haryana 131001',
-             phone: '+91 91387 40110', email: 'sales@elementafarms.com', gstin: '' },
+             phone: '+91 91387 40110', email: 'sales@elementafarms.com', gstin: '06AANFE1666R1ZQ' },
     types: { sd: { name: 'Super Deluxe', rate: 5499, note: 'Jacuzzi' }, dx: { name: 'Deluxe', rate: 3999, note: '' } },
     checkTime: '11:00',        // check-in and check-out (user, 2026-12-19; was 12 PM)
     graceMin: 30,              // minutes after check-out time before a room shows "Late check-out"
@@ -25,7 +25,7 @@ window.H = (() => {
     idTypes: ['Aadhaar', 'Driving licence', 'Passport', 'Voter ID', 'PAN', 'Other'],
     extras: ['Extra bed', 'Food & drinks', 'Laundry', 'Early check-in', 'Late check-out', 'Room service', 'Damage', 'Other'],
     // reception login: ID + password; only the SHA-256 of 'ef-hotel:<id>:<password>' is kept (default given to the user 2026-12-19)
-    loginId: 'front desk', passHash: '482d9ec919038395404e85e9f1cbdecb85c2c473abc87d6e98b2c7cc1f5e7555', askPin: true, rev: 6,   // ID FRONT DESK (any case), password set by the user 2026-12-19
+    loginId: 'front desk', passHash: '482d9ec919038395404e85e9f1cbdecb85c2c473abc87d6e98b2c7cc1f5e7555', askPin: true, rev: 7,   // ID FRONT DESK (any case), password set by the user 2026-12-19
   };
   const blank = () => ({ v: VERSION, settings: clone(DEFAULT_SETTINGS), rooms: clone(DEFAULT_ROOMS), bookings: [], house: {}, log: [], seq: 0, backupAt: 0, createdAt: Date.now() });
 
@@ -105,6 +105,10 @@ window.H = (() => {
       S.settings.tax = clone(d.tax);
       for (const b of S.bookings) b.tax = ACTIVE.includes(b.status) ? clone(d.tax) : b.tax || before;
       S.settings.rev = 6;
+    }
+    if (savedRev < 7) {                                                          // GST number from the client (2026-12-23); one typed in by hand is kept
+      if (!S.settings.hotel.gstin) S.settings.hotel.gstin = d.hotel.gstin;
+      S.settings.rev = 7;
     }
   }
   function save(what) {

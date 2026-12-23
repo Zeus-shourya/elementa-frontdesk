@@ -4,3 +4,6 @@
 *.xlsx
 *.csv
 elementa-front-desk-backup-*
+training/build/
+training/out/
+__pycache__/

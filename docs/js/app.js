@@ -329,6 +329,7 @@ window.APP = (() => {
       `<button class="btn" type="button" data-print="${b.id}">${I('print')} ${b.status === 'out' ? 'Print invoice' : 'Print bill'}</button>`,
       `<button class="btn" type="button" data-wa="${b.id}">${I('wa')} WhatsApp ${b.status === 'reserved' ? 'confirmation' : 'bill'}</button>`,
       b.status === 'reserved' && `<button class="btn red" type="button" data-cancel="${b.id}">${I('x')} Cancel / no-show</button>`,
+      `<button class="btn red" type="button" data-erase="${b.id}">${I('x')} Erase booking</button>`,
     ].filter(Boolean).join('');
     const log = ST().log.filter(l => l.what.includes(b.ref)).slice(0, 12);
     open(`${head(`${esc(g.name)} <em>${b.ref}</em>`, statusChip(b))}
@@ -520,6 +521,19 @@ window.APP = (() => {
     go.onclick = () => { try { H.changeCheckOut(id, readLeft()); toast('Check-out time saved'); bookingView(id); } catch (e) { err.textContent = e.message; } };
   }
 
+  /* erase a false entry (a real guest who is not coming is cancelled instead, so the record stays) */
+  function eraseForm(id) {
+    const b = H.booking(id), bl = H.bill(b), n = (b.payments || []).length;
+    open(`${head(`Erase <em>${b.ref}</em>`)}<div class="sb"><p><b>${esc(b.guest.name)}</b> · Room ${esc(H.room(b.roomId).no)} · ${fmtW(b.from)} – ${fmtW(b.to)} · ${H.STATUS[b.status]}</p>
+      <p style="margin-top:10px">Use this only for false or test entries. The booking, its charges${n ? ` and <b>${n} payment${n > 1 ? 's' : ''} (${inr(bl.paid)})</b>` : ''} will be removed from every list and report. <b>This can't be undone.</b></p>
+      ${b.status === 'in' ? `<p class="hint" style="color:var(--red);margin-top:10px">${I('alert')} This guest is marked as in the room now. If they are really staying, use Check out instead.</p>` : ''}
+      ${b.status === 'out' ? `<p class="hint" style="color:var(--red);margin-top:10px">${I('alert')} This stay has a bill. If it was given to a real guest, do not erase it.</p>` : ''}
+      ${b.status === 'reserved' ? `<p class="hint" style="margin-top:10px">${I('info')} If a real guest is not coming, use Cancel / no-show instead; that keeps the record.</p>` : ''}
+      <label class="f" style="margin-top:12px"><span>Reason <i>optional, kept in Recent activity</i></span><input name="reason" placeholder="e.g. test entry, wrong guest"></label><div class="err"></div></div>
+      <div class="sf"><button class="btn" type="button" data-back>Keep booking</button><button class="btn red" type="button" data-go>${I('x')} Erase for good</button></div>`, 'narrow');
+    $('[data-back]', sheet).onclick = () => bookingView(id);
+    $('[data-go]', sheet).onclick = () => { try { H.erase(id, $('[name=reason]', sheet).value); close(); toast(`${b.ref} erased`); } catch (e) { $('.err', sheet).textContent = e.message; } };
+  }
   function cancelForm(id) {
     const b = H.booking(id), bl = H.bill(b);
     open(`${head(`Cancel <em>${b.ref}</em>`)}<div class="sb"><p>${esc(b.guest.name)} · ${esc(H.room(b.roomId).no)} · ${fmtW(b.from)} – ${fmtW(b.to)}</p>
@@ -810,7 +824,7 @@ window.APP = (() => {
      CLICKS (one listener for the page and the modal)
      ===================================================================== */
   document.addEventListener('click', e => {
-    const a = e.target.closest('[data-act],[data-room],[data-open],[data-in],[data-out],[data-clean],[data-dirty],[data-block],[data-unblock],[data-newroom],[data-edit],[data-editout],[data-cancel],[data-print],[data-wa],[data-cell],[data-roompanel],[data-day],[data-calmove],[data-caldays],[data-bkf],[data-guest],[data-newguest],[data-payp],[data-paym]');
+    const a = e.target.closest('[data-act],[data-room],[data-open],[data-in],[data-out],[data-clean],[data-dirty],[data-block],[data-unblock],[data-newroom],[data-edit],[data-editout],[data-erase],[data-cancel],[data-print],[data-wa],[data-cell],[data-roompanel],[data-day],[data-calmove],[data-caldays],[data-bkf],[data-guest],[data-newguest],[data-payp],[data-paym]');
     if (!a) return;
     const d = a.dataset;
     if (d.act === 'new') return bookingForm();
@@ -828,6 +842,7 @@ window.APP = (() => {
     if (d.newroom) return bookingForm({ roomId: d.newroom, from: view === 'rooms' ? boardDate : today() });
     if (d.edit) return bookingForm({ id: d.edit });
     if (d.editout) return editCheckOut(d.editout);
+    if (d.erase) return eraseForm(d.erase);
     if (d.cancel) return cancelForm(d.cancel);
     if (d.print) return invoice(d.print);
     if (d.wa) return whatsapp(d.wa);

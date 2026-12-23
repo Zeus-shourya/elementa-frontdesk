@@ -291,6 +291,13 @@ window.H = (() => {
     save(`${noShow ? 'No-show' : 'Cancelled'} ${b.ref}: ${b.guest.name}` + (b.cancelReason ? ` (${b.cancelReason})` : ''));
     return b;
   }
+  // for false or test entries: the booking and its payments go for good; one line stays in Recent activity so the owner can see it
+  function erase(id, reason) {
+    const b = booking(id); check(b, 'Booking not found.');
+    const paid = bill(b).paid, why = (reason || '').trim();
+    S.bookings = S.bookings.filter(x => x.id !== id);
+    save(`Erased ${b.ref}: ${b.guest.name}, ${room(b.roomId).no}, ${fmt(b.from)} – ${fmt(b.to)}, ${STATUS[b.status].toLowerCase()}, ${inr(paid)} paid` + (why ? ` (${why})` : ''));
+  }
   function addPayment(id, amt, method, note) {
     const b = booking(id); check(b, 'Booking not found.'); check(+amt > 0, 'Enter the amount.');
     b.payments.push({ id: uid('p'), amt: Math.round(+amt), method: method || 'Cash', at: Date.now(), note: (note || '').trim() });
@@ -458,7 +465,7 @@ window.H = (() => {
     load, on, save, flush, snapshots, restoreSnapshot, get state() { return S; },
     today, addDays, nights, dayList, parse, iso, fmt, fmtW, fmtL, time12, inr, digits, uid,
     rooms, room, typeOf, booking, forRoom, STATUS, ACTIVE, clash, freeRooms, roomState, blockOf, bill,
-    createBooking, updateBooking, checkIn, checkOut, changeCheckOut, leaveOn, cancel, addPayment, refund, removePayment, addExtra, removeExtra, setDiscount,
+    createBooking, updateBooking, checkIn, checkOut, changeCheckOut, leaveOn, cancel, erase, addPayment, refund, removePayment, addExtra, removeExtra, setDiscount,
     markClean, block, unblock, saveSettings, saveRooms, setLogin, loginOk, exportJson, importJson, wipe, sample, clearSample, report,
     settings: set,
   };

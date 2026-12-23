@@ -37,6 +37,7 @@ sent on WhatsApp from the booking.
 - The check-out date and time can be edited while checking out, and later with "Edit check-out time" on the booking. The nights billed follow the check-out date, at least one; it can't be in the future or before check-in.
 - Arriving a day late: the stay is charged from the day of check-in.
 - Check-in needs a photo ID number. The guest's address can be written next to it (optional); it shows on the booking, the guest page, the invoice and the Excel report.
+- "Erase booking" (on every booking) removes a false entry with its payments for good; Settings > Recent activity keeps one line about it. Booking numbers are not reused.
 - After check-out the room shows "Cleaning" until someone marks it clean.
 
 ## Where the data lives

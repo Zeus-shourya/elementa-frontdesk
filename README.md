@@ -38,6 +38,9 @@ sent on WhatsApp from the booking.
 - Arriving a day late: the stay is charged from the day of check-in.
 - Check-in needs a photo ID number. The guest's address can be written next to it (optional); it shows on the booking, the guest page, the invoice and the Excel report.
 - "Erase booking" (on every booking) removes a false entry with its payments for good; Settings > Recent activity keeps one line about it. Booking numbers are not reused.
+- Back-dated stays: pick a past check-in date in New booking (or click a past square in the calendar or a past date on Rooms), then say if the guest has left or is still staying. The bill, reports and payments use the real dates; the booking says "Entered on ... (back-dated)". A past night another guest slept in can't be used twice.
+- "Edit booking" works on every booking, closed and cancelled ones too: guest name, mobile, address, ID, room, dates, times, rate. Settings > Recent activity lists what was changed.
+- A payment can be given an older date when it is recorded.
 - After check-out the room shows "Cleaning" until someone marks it clean.
 
 ## Where the data lives

@@ -150,11 +150,15 @@ window.H = (() => {
   const overlaps = (a1, a2, b1, b2) => a1 < b2 && b1 < a2;
   const blockOf = (roomId, d) => { const bl = (S.house[roomId] || {}).block; return bl && bl.from <= d && d <= bl.to ? bl : null; };
 
+  const slept = b => { const d = b.checkedOutAt ? iso(new Date(b.checkedOutAt)) : b.to; return d < b.to ? d : b.to; };   // left the same day: the night was free again
   // why a room can't take a stay from..to (null when it can)
   function clash(roomId, from, to, exceptId) {
     const b = S.bookings.find(x => x.roomId === roomId && x.id !== exceptId && ACTIVE.includes(x.status) && overlaps(from, to, x.from, x.to));
     if (b) return `Booked for ${b.guest.name} (${fmt(b.from)} – ${fmt(b.to)}, ${b.ref})`;
     const bl = (S.house[roomId] || {}).block;
+    // nights already slept in, so a back-dated stay can't go on top of another guest's
+    const o = S.bookings.find(x => x.roomId === roomId && x.id !== exceptId && x.status === 'out' && overlaps(from, to, x.from, slept(x)));
+    if (o) return `${o.guest.name} stayed then (${fmt(o.from)} – ${fmt(o.to)}, ${o.ref})`;
     if (bl && overlaps(from, to, bl.from, addDays(bl.to, 1))) return `Blocked: ${bl.reason || 'not available'} (${fmt(bl.from)} – ${fmt(bl.to)})`;
     return null;
   }
@@ -163,7 +167,7 @@ window.H = (() => {
   // what the front desk should see for a room on a date (today uses the clock as well)
   function roomState(roomId, d = today()) {
     const isToday = d === today(), h = S.house[roomId] || {};
-    const mine = forRoom(roomId).filter(b => ACTIVE.includes(b.status));
+    const mine = forRoom(roomId).filter(b => ACTIVE.includes(b.status) || (d < today() && b.status === 'out'));   // past dates show who stayed
     const inHouse = isToday ? mine.find(b => b.status === 'in') : null;
     const arriving = mine.find(b => b.status === 'reserved' && (isToday ? b.from <= d : b.from === d) && b.to > d);
     const staying = mine.find(b => covers(b, d));
@@ -222,24 +226,80 @@ window.H = (() => {
       rate: Math.round(+d.rate), discount: Math.round(+d.discount || 0), extras: [], payments: [], tax: clone(set().tax),
       source: d.source || 'Walk-in', otaRef: (d.otaRef || '').trim(), notes: (d.notes || '').trim(), sample: !!d.sample,
     };
-    if (+d.advance > 0) b.payments.push({ id: uid('p'), amt: Math.round(+d.advance), method: d.method || 'Cash', at: d.paidAt || Date.now(), note: 'Advance' });
+    if (d.past) markStay(b, d);
+    if (+d.advance > 0) b.payments.push({ id: uid('p'), amt: Math.round(+d.advance), method: d.method || 'Cash', at: d.past ? payAt(d.paidOn) : d.paidAt || Date.now(), note: d.past ? '' : 'Advance' });
     S.bookings.push(b);
-    save(`New booking ${b.ref}: ${b.guest.name}, ${room(b.roomId).no}, ${fmt(b.from)} – ${fmt(b.to)}`);
+    if (d.past) houseAfter(b);
+    save(`${d.past ? 'Back-dated booking' : 'New booking'} ${b.ref}: ${b.guest.name}, ${room(b.roomId).no}, ${fmt(b.from)} – ${fmt(b.to)}`);
     return b;
   }
+  // a guest who has already come (and maybe left): used for back-dated bookings and for one that was never checked in on the screen
+  const atTime = (day, hhmm) => { const x = new Date(`${day}T${/^\d\d:\d\d/.test(hhmm || '') ? hhmm : set().checkTime}`); return x.getTime(); };
+  function markStay(b, d) {
+    const t = today(), inAt = atTime(b.from, d.inTime);
+    check(['in', 'out'].includes(d.past), 'Choose if the guest has left or is still here.');
+    check(inAt <= Date.now(), 'The arrival time is in the future.');
+    if (d.past === 'out') {
+      check(b.to <= t, 'The guest cannot have left on a future date. Correct the check-out date, or choose "Still staying".');
+      const outAt = atTime(b.to, d.outTime);
+      check(outAt <= Date.now(), 'The check-out time is in the future.');
+      b.checkedOutAt = outAt;
+    } else {
+      check(b.to >= t, 'The check-out date has passed. Correct it, or choose "Already left".');
+      const occ = S.bookings.find(x => x.roomId === b.roomId && x.status === 'in' && x.id !== b.id);
+      check(!occ, `${room(b.roomId).no} still has ${occ ? occ.guest.name : ''} checked in.`);
+    }
+    b.checkedInAt = inAt; b.status = d.past; b.back = true;
+  }
+  function houseAfter(b) {          // the room itself, once a past stay is saved
+    const busy = S.bookings.some(x => x.roomId === b.roomId && x.status === 'in' && x.id !== b.id);
+    if (b.status === 'in') S.house[b.roomId] = Object.assign({}, S.house[b.roomId], { dirty: false });
+    else if (b.status === 'out' && b.to === today() && !busy) S.house[b.roomId] = Object.assign({}, S.house[b.roomId], { dirty: true });
+  }
+  // every booking can be corrected, old ones too; what changed is written in Recent activity
   function updateBooking(id, d) {
     const b = booking(id); check(b, 'Booking not found.');
-    check(ACTIVE.includes(b.status), 'Only upcoming or in-house stays can be changed.');
     const next = Object.assign({}, b, d, { guest: Object.assign({}, b.guest, d.guest || {}) });
     validStay(next);
-    if (b.status === 'in') check(next.from === b.from || next.from <= today(), 'The guest is already in; the arrival date stays.');
-    const c = clash(next.roomId, next.from, next.to, id); check(!c, `${room(next.roomId).no} is not free: ${c}`);
-    if (b.status === 'in' && next.roomId !== b.roomId) S.house[b.roomId] = Object.assign({}, S.house[b.roomId], { dirty: true });
-    Object.assign(b, { guest: next.guest, adults: +next.adults, children: +next.children || 0, roomId: next.roomId, from: next.from, to: next.to,
-      rate: Math.round(+next.rate), discount: Math.round(+next.discount || 0), source: next.source, otaRef: next.otaRef || '', notes: next.notes || '' });
-    save(`Changed ${b.ref}: ${b.guest.name}, ${room(b.roomId).no}, ${fmt(b.from)} – ${fmt(b.to)}`);
+    const moved = next.roomId !== b.roomId || next.from !== b.from || next.to !== b.to, been = b.status === 'in' || b.status === 'out';
+    if (been) check(next.from <= today(), 'The guest has already arrived; the check-in date can\'t be in the future.');
+    if (b.status === 'out' && next.to !== b.to) check(next.to <= today(), 'The guest has already left; the check-out date can\'t be in the future.');
+    if (moved && (been || b.status === 'reserved')) { const c = clash(next.roomId, next.from, next.to, id); check(!c, `${room(next.roomId).no} is not free: ${c}`); }
+    if (b.status === 'in' && next.roomId !== b.roomId) {
+      const occ = S.bookings.find(x => x.roomId === next.roomId && x.status === 'in' && x.id !== id);
+      check(!occ, `${room(next.roomId).no} still has ${occ ? occ.guest.name : ''} checked in.`);
+    }
+    const g = {}; for (const k of ['name', 'phone', 'email', 'city', 'address', 'idType', 'idNo']) g[k] = String(next.guest[k] || '').trim();
+    const v = { adults: +next.adults, children: +next.children || 0, roomId: next.roomId, from: next.from, to: next.to, rate: Math.round(+next.rate), discount: Math.round(+next.discount || 0),
+      source: next.source, otaRef: (next.otaRef || '').trim(), notes: (next.notes || '').trim(), status: b.status };
+    if (been) {                     // the real arrival and leaving times follow the dates
+      const hm = ts => new Date(ts).toTimeString().slice(0, 5);
+      const re = (ts, day, time) => { const dd = day || iso(new Date(ts)), tt = time || hm(ts); return dd === iso(new Date(ts)) && tt === hm(ts) ? ts : atTime(dd, tt); };
+      if (b.checkedInAt) v.checkedInAt = re(b.checkedInAt, next.from !== b.from ? next.from : '', d.inTime);
+      if (b.checkedOutAt) v.checkedOutAt = re(b.checkedOutAt, next.to !== b.to ? next.to : '', d.outTime);
+      check((v.checkedInAt || 0) <= Date.now(), 'The arrival time is in the future.');
+      check((v.checkedOutAt || 0) <= Date.now(), 'The check-out time is in the future.');
+      check(!v.checkedOutAt || !v.checkedInAt || v.checkedOutAt >= v.checkedInAt, 'The check-out is before the guest checked in.');
+    } else if (b.status === 'reserved' && d.past) markStay(Object.assign(v, { id }), d);
+    // what changed, for the owner
+    const diff = [], ch = (label, a, z, show = true) => { if (String(a ?? '') !== String(z ?? '')) diff.push(show ? `${label} ${a || '–'} → ${z || '–'}` : label); };
+    ch('name', b.guest.name, g.name); ch('mobile', b.guest.phone, g.phone);
+    ch('room', room(b.roomId).no, room(v.roomId).no); ch('dates', `${fmt(b.from)} – ${fmt(b.to)}`, `${fmt(v.from)} – ${fmt(v.to)}`);
+    ch('rate', inr(b.rate), inr(v.rate)); ch('discount', inr(b.discount || 0), inr(v.discount));
+    if (b.status !== v.status) diff.push(`marked ${STATUS[v.status].toLowerCase()}`);
+    if (been) { ch('arrived', b.checkedInAt && stamp(b.checkedInAt), v.checkedInAt && stamp(v.checkedInAt)); ch('left', b.checkedOutAt && stamp(b.checkedOutAt), v.checkedOutAt && stamp(v.checkedOutAt)); }
+    ch('address', b.guest.address, g.address, false); ch('city', b.guest.city, g.city, false); ch('email', b.guest.email, g.email, false);
+    ch('ID proof', `${b.guest.idType || ''} ${b.guest.idNo || ''}`, `${g.idType} ${g.idNo}`, false); ch('guests', pax2(b), pax2(v));
+    ch('booked through', b.source, v.source); ch('booking-site ID', b.otaRef, v.otaRef, false); ch('notes', b.notes, v.notes, false);
+    if (!diff.length) return b;
+    if (b.status === 'in' && v.roomId !== b.roomId) { S.house[b.roomId] = Object.assign({}, S.house[b.roomId], { dirty: true }); S.house[v.roomId] = Object.assign({}, S.house[v.roomId], { dirty: false }); }
+    const came = b.status !== v.status;
+    Object.assign(b, v, { guest: Object.assign({}, b.guest, g) });
+    if (came) houseAfter(b);
+    save(`Edited ${b.ref} (${b.guest.name}): ${diff.join(', ')}`);
     return b;
   }
+  const pax2 = b => `${b.adults}+${b.children || 0}`;
   function checkIn(id, d = {}) {
     const b = booking(id); check(b && b.status === 'reserved', 'This booking is not waiting to check in.');
     const t = today();
@@ -303,16 +363,18 @@ window.H = (() => {
     S.bookings = S.bookings.filter(x => x.id !== id);
     save(`Erased ${b.ref}: ${b.guest.name}, ${room(b.roomId).no}, ${fmt(b.from)} – ${fmt(b.to)}, ${STATUS[b.status].toLowerCase()}, ${inr(paid)} paid` + (why ? ` (${why})` : ''));
   }
-  function addPayment(id, amt, method, note) {
+  const payAt = day => { check(!day || day <= today(), 'The payment date is in the future.'); return !day || day === today() ? Date.now() : atTime(day, '12:00'); };
+  const onDay = day => day && day !== today() ? `, dated ${fmt(day)}` : '';
+  function addPayment(id, amt, method, note, day) {
     const b = booking(id); check(b, 'Booking not found.'); check(+amt > 0, 'Enter the amount.');
-    b.payments.push({ id: uid('p'), amt: Math.round(+amt), method: method || 'Cash', at: Date.now(), note: (note || '').trim() });
-    save(`Payment ${inr(amt)} (${method}) for ${b.ref}: ${b.guest.name}`);
+    b.payments.push({ id: uid('p'), amt: Math.round(+amt), method: method || 'Cash', at: payAt(day), note: (note || '').trim() });
+    save(`Payment ${inr(amt)} (${method}) for ${b.ref}: ${b.guest.name}${onDay(day)}`);
   }
-  function refund(id, amt, method, note) {
+  function refund(id, amt, method, note, day) {
     const b = booking(id); check(b, 'Booking not found.'); check(+amt > 0, 'Enter the refund amount.');
     const paid = bill(b).paid; check(+amt <= paid, `Only ${inr(paid)} has been paid on this booking.`);
-    b.payments.push({ id: uid('p'), amt: -Math.round(+amt), method: method || 'Cash', at: Date.now(), note: (note || 'Refund').trim(), refund: true });
-    save(`Refund ${inr(amt)} (${method}) on ${b.ref}: ${b.guest.name}`);
+    b.payments.push({ id: uid('p'), amt: -Math.round(+amt), method: method || 'Cash', at: payAt(day), note: (note || 'Refund').trim(), refund: true });
+    save(`Refund ${inr(amt)} (${method}) on ${b.ref}: ${b.guest.name}${onDay(day)}`);
   }
   function removePayment(id, pid) {
     const b = booking(id); const p = b && b.payments.find(x => x.id === pid); check(p, 'Payment not found.');

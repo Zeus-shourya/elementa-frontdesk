@@ -141,6 +141,8 @@ window.H = (() => {
   const set = () => S.settings;
   const rooms = () => S.rooms;
   const room = id => S.rooms.find(r => r.id === id);
+  // the time agreed for each booking; older bookings have none and follow the house time
+  const timeIn = b => b.fromTime || set().checkTime, timeOut = b => b.toTime || set().checkTime;
   const typeOf = r => set().types[r.type] || { name: r.type, rate: 0 };
   const ACTIVE = ['reserved', 'in'];
   const STATUS = { reserved: 'Reserved', in: 'In house', out: 'Checked out', cancelled: 'Cancelled', noshow: 'No-show' };
@@ -162,6 +164,13 @@ window.H = (() => {
     if (bl && overlaps(from, to, bl.from, addDays(bl.to, 1))) return `Blocked: ${bl.reason || 'not available'} (${fmt(bl.from)} – ${fmt(bl.to)})`;
     return null;
   }
+  // same-day changeover: the room is free by date, but one guest arrives before the other leaves (a warning, not a stop)
+  function tight(roomId, d, exceptId) {
+    const near = S.bookings.filter(x => x.roomId === roomId && x.id !== exceptId && ACTIVE.includes(x.status));
+    const before = near.find(x => x.to === d.from && timeOut(x) > timeIn(d)), after = near.find(x => x.from === d.to && timeIn(x) < timeOut(d));
+    return [before && `${before.guest.name} leaves ${room(roomId).no} at ${time12(timeOut(before))} on ${fmt(before.to)}, after this guest arrives at ${time12(timeIn(d))}.`,
+      after && `${after.guest.name} arrives in ${room(roomId).no} at ${time12(timeIn(after))} on ${fmt(after.from)}, before this guest leaves at ${time12(timeOut(d))}.`].filter(Boolean);
+  }
   const freeRooms = (type, from, to, exceptId) => S.rooms.filter(r => (!type || r.type === type) && !clash(r.id, from, to, exceptId));
 
   // what the front desk should see for a room on a date (today uses the clock as well)
@@ -173,7 +182,7 @@ window.H = (() => {
     const staying = mine.find(b => covers(b, d));
     const leaving = mine.find(b => b.to === d && (isToday ? b.status === 'in' : true));
     const block = blockOf(roomId, d);
-    const late = (b) => isToday && (b.to < d || (b.to === d && minutesNow() > toMin(set().checkTime) + (+set().graceMin || 0)));
+    const late = (b) => isToday && (b.to < d || (b.to === d && minutesNow() > toMin(timeOut(b)) + (+set().graceMin || 0)));
     if (inHouse) {
       if (inHouse.to <= d) return { key: late(inHouse) ? 'late' : 'due', b: inHouse, next: arriving };
       return { key: 'in', b: inHouse };
@@ -210,6 +219,7 @@ window.H = (() => {
     check(room(d.roomId), 'Choose a room.');
     check(/^\d{4}-\d\d-\d\d$/.test(d.from) && /^\d{4}-\d\d-\d\d$/.test(d.to), 'Choose the dates.');
     check(d.to > d.from, 'Check-out must be at least one day after check-in.');
+    check([d.fromTime, d.toTime].every(x => !x || /^([01]\d|2[0-3]):[0-5]\d$/.test(x)), 'Check the check-in and check-out times.');
     check(+d.adults >= 1, 'At least one adult.');
     check(+d.rate >= 0, 'Check the rate.');
   }
@@ -222,7 +232,7 @@ window.H = (() => {
       id: uid('b'), ref: newRef(), status: 'reserved', createdAt: Date.now(),
       guest: { name: d.guest.name.trim(), phone: d.guest.phone.trim(), email: (d.guest.email || '').trim(), city: (d.guest.city || '').trim(), address: (d.guest.address || '').trim(),
                idType: d.guest.idType || '', idNo: (d.guest.idNo || '').trim() },
-      adults: +d.adults || 1, children: +d.children || 0, roomId: d.roomId, from: d.from, to: d.to,
+      adults: +d.adults || 1, children: +d.children || 0, roomId: d.roomId, from: d.from, to: d.to, fromTime: d.fromTime || set().checkTime, toTime: d.toTime || set().checkTime,
       rate: Math.round(+d.rate), discount: Math.round(+d.discount || 0), extras: [], payments: [], tax: clone(set().tax),
       source: d.source || 'Walk-in', otaRef: (d.otaRef || '').trim(), notes: (d.notes || '').trim(), sample: !!d.sample,
     };
@@ -270,7 +280,7 @@ window.H = (() => {
       check(!occ, `${room(next.roomId).no} still has ${occ ? occ.guest.name : ''} checked in.`);
     }
     const g = {}; for (const k of ['name', 'phone', 'email', 'city', 'address', 'idType', 'idNo']) g[k] = String(next.guest[k] || '').trim();
-    const v = { adults: +next.adults, children: +next.children || 0, roomId: next.roomId, from: next.from, to: next.to, rate: Math.round(+next.rate), discount: Math.round(+next.discount || 0),
+    const v = { adults: +next.adults, children: +next.children || 0, roomId: next.roomId, from: next.from, to: next.to, fromTime: timeIn(next), toTime: timeOut(next), rate: Math.round(+next.rate), discount: Math.round(+next.discount || 0),
       source: next.source, otaRef: (next.otaRef || '').trim(), notes: (next.notes || '').trim(), status: b.status };
     if (been) {                     // the real arrival and leaving times follow the dates
       const hm = ts => new Date(ts).toTimeString().slice(0, 5);
@@ -285,6 +295,7 @@ window.H = (() => {
     const diff = [], ch = (label, a, z, show = true) => { if (String(a ?? '') !== String(z ?? '')) diff.push(show ? `${label} ${a || '–'} → ${z || '–'}` : label); };
     ch('name', b.guest.name, g.name); ch('mobile', b.guest.phone, g.phone);
     ch('room', room(b.roomId).no, room(v.roomId).no); ch('dates', `${fmt(b.from)} – ${fmt(b.to)}`, `${fmt(v.from)} – ${fmt(v.to)}`);
+    ch('check-in time', time12(timeIn(b)), time12(timeIn(v))); ch('check-out time', time12(timeOut(b)), time12(timeOut(v)));
     ch('rate', inr(b.rate), inr(v.rate)); ch('discount', inr(b.discount || 0), inr(v.discount));
     if (b.status !== v.status) diff.push(`marked ${STATUS[v.status].toLowerCase()}`);
     if (been) { ch('arrived', b.checkedInAt && stamp(b.checkedInAt), v.checkedInAt && stamp(v.checkedInAt)); ch('left', b.checkedOutAt && stamp(b.checkedOutAt), v.checkedOutAt && stamp(v.checkedOutAt)); }
@@ -530,7 +541,7 @@ window.H = (() => {
 
   return {
     load, on, save, flush, snapshots, restoreSnapshot, get state() { return S; },
-    today, addDays, nights, dayList, parse, iso, fmt, fmtW, fmtL, time12, inr, digits, uid,
+    today, addDays, nights, dayList, parse, iso, fmt, fmtW, fmtL, time12, timeIn, timeOut, tight, inr, digits, uid,
     rooms, room, typeOf, booking, forRoom, STATUS, ACTIVE, clash, freeRooms, roomState, blockOf, bill,
     createBooking, updateBooking, checkIn, checkOut, changeCheckOut, leaveOn, cancel, erase, addPayment, refund, removePayment, addExtra, removeExtra, setDiscount,
     markClean, block, unblock, saveSettings, saveRooms, setLogin, loginOk, exportJson, importJson, wipe, sample, clearSample, report,

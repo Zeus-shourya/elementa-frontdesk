@@ -8,6 +8,7 @@ window.APP = (() => {
   const ST = () => H.state;
   const SET = () => H.settings();
   const T12 = () => H.time12(SET().checkTime);
+  const inAt = b => H.time12(H.timeIn(b)), outAt = b => H.time12(H.timeOut(b));   // the times agreed for this booking
   const when = ts => new Date(ts).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
   const whenD = ts => new Date(ts).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
   const typeName = t => (SET().types[t] || {}).name || t;
@@ -29,7 +30,7 @@ window.APP = (() => {
   function open(html, cls = '') {
     sheet.className = 'sheet ' + cls; sheet.innerHTML = html; modal.hidden = false;
     document.body.style.overflow = 'hidden';
-    const f = $('[autofocus]', sheet) || $('input, select, button', $('.sb', sheet) || sheet); if (f) setTimeout(() => f.focus(), 30);
+    const f = $('[autofocus]', sheet) || $('input, select, button', $('.sb', sheet) || sheet); if (f) setTimeout(() => f.focus({ preventScroll: true }), 30);
   }
   function close() { modal.hidden = true; sheet.innerHTML = ''; document.body.style.overflow = ''; const f = onClose; onClose = null; if (f) f(); }
   modal.addEventListener('mousedown', e => { if (e.target === modal) close(); });
@@ -77,9 +78,9 @@ window.APP = (() => {
     if (b) {
       who = esc(b.guest.name);
       const bl = H.bill(b);
-      if (s.key === 'arriving') meta = `<span>${I('in')}${s.overdue ? `Was due ${fmt(b.from)}` : 'Today'} · ${bl.nights} night${bl.nights > 1 ? 's' : ''}</span><span>${I('users')}${pax(b)}</span>`;
-      else if (s.key === 'in') meta = `<span>${I('out')}Till ${fmtW(b.to)}, ${T12()}</span><span>${I('users')}${pax(b)}</span>`;
-      else meta = `<span>${I('clock')}${s.key === 'late' ? `Was due out ${b.to < d ? fmt(b.to) : ''} ${T12()}` : `Leaving ${isT ? 'today' : fmt(b.to)}, ${T12()}`}</span>${s.next ? `<span>${I('in')}Next: ${esc(s.next.guest.name)}</span>` : ''}`;
+      if (s.key === 'arriving') meta = `<span>${I('in')}${s.overdue ? `Was due ${fmt(b.from)}` : `${isT ? 'Today' : fmt(b.from)}, ${inAt(b)}`} · ${bl.nights} night${bl.nights > 1 ? 's' : ''}</span><span>${I('users')}${pax(b)}</span>`;
+      else if (s.key === 'in') meta = `<span>${I('out')}Till ${fmtW(b.to)}, ${outAt(b)}</span><span>${I('users')}${pax(b)}</span>`;
+      else meta = `<span>${I('clock')}${s.key === 'late' ? `Was due out ${b.to < d ? fmt(b.to) : ''} ${outAt(b)}` : `Leaving ${isT ? 'today' : fmt(b.to)}, ${outAt(b)}`}</span>${s.next ? `<span>${I('in')}Next: ${esc(s.next.guest.name)}</span>` : ''}`;
       if (isT || s.key !== 'arriving') bal = bl.due > 0 ? `<div class="bal owe">${inr(bl.due)} to collect</div>` : `<div class="bal ok">${I('check')} Paid ${inr(bl.paid)}</div>`;
     } else if (s.key === 'blocked') { who = esc(s.block.reason || 'Not available'); meta = `<span>${I('cal')}Till ${fmt(s.block.to)}</span>`; }
     else if (s.key === 'cleaning') { who = 'Needs cleaning'; meta = s.next ? `<span>${I('in')}Next: ${esc(s.next.guest.name)}, ${fmt(s.next.from)}</span>` : ''; }
@@ -107,7 +108,7 @@ window.APP = (() => {
     $('#view').innerHTML = `
       <div class="page-head">
         <div><div class="kicker">${I('leaf')} ${isT ? fmtL(d) : 'Rooms on'}</div><h1>${isT ? `${greet}, <em>front desk</em>` : esc(greet)}</h1>
-          <div class="sub">${rooms.length} rooms · check-in and check-out at ${T12()}</div></div>
+          <div class="sub">${rooms.length} rooms · usual check-in and check-out ${T12()}</div></div>
         <div class="row"><button class="icon-btn" type="button" data-day="-1" aria-label="Previous day">${I('left')}</button>
           <button class="btn sm" type="button" data-day="0"${isT ? ' disabled' : ''}>Today</button>
           <input class="btn sm" type="date" value="${d}" data-pickday aria-label="Show rooms on a date" style="padding:0 10px">
@@ -125,11 +126,11 @@ window.APP = (() => {
   }
   function sidePanels() {
     const t = today(), B = ST().bookings;
-    const arr = B.filter(b => b.status === 'reserved' && b.from === t);
+    const arr = B.filter(b => b.status === 'reserved' && b.from === t).sort((x, y) => H.timeIn(x) < H.timeIn(y) ? -1 : 1);
     const missed = B.filter(b => b.status === 'reserved' && b.from < t);
-    const dep = B.filter(b => b.status === 'in' && b.to <= t);
+    const dep = B.filter(b => b.status === 'in' && b.to <= t).sort((x, y) => (x.to + H.timeOut(x)) < (y.to + H.timeOut(y)) ? -1 : 1);
     const dirty = H.rooms().filter(r => H.roomState(r.id).key === 'cleaning');
-    const line = (b, act, label) => `<div class="mini"><div class="t"><b>${esc(b.guest.name)}</b><small>${esc(H.room(b.roomId).no)} · ${pax(b)}${act === 'out' && H.bill(b).due > 0 ? ` · <span style="color:#A35A12">${inr(H.bill(b).due)} due</span>` : ''}</small></div>
+    const line = (b, act, label) => `<div class="mini"><div class="t"><b>${esc(b.guest.name)}</b><small>${esc(H.room(b.roomId).no)} · ${act === 'in' ? inAt(b) : b.to < t ? `was due ${fmt(b.to)}` : outAt(b)} · ${pax(b)}${act === 'out' && H.bill(b).due > 0 ? ` · <span style="color:#A35A12">${inr(H.bill(b).due)} due</span>` : ''}</small></div>
       <button class="btn sm ${act === 'in' ? 'leaf' : act === 'out' ? 'dark' : ''}" type="button" data-${act}="${b.id}">${label}</button></div>`;
     return `<aside class="side">
       <div class="panel"><h3>${I('in')} Arrivals today <span class="chip arriving">${arr.length}</span></h3>${arr.map(b => line(b, 'in', 'Check in')).join('') || '<div class="empty">No arrivals today.</div>'}</div>
@@ -163,7 +164,7 @@ window.APP = (() => {
     const acts = b.status === 'reserved' ? `<button class="btn leaf sm" type="button" data-in="${b.id}">${I('in')} Check in</button>`
       : b.status === 'in' ? `<button class="btn dark sm" type="button" data-out="${b.id}">${I('out')} Check out</button>` : '';
     return `<div class="panel" style="padding:14px 16px"><div class="row"><b style="color:var(--ink);font-size:17px">${esc(b.guest.name)}</b>${statusChip(b)}<span class="spacer"></span><span class="muted small">${b.ref}</span></div>
-      <div class="muted small" style="margin:4px 0 10px">${fmtW(b.from)} ${T12()} → ${fmtW(b.to)} ${T12()} · ${bl.nights} night${bl.nights > 1 ? 's' : ''} · ${pax(b)} · ${esc(b.guest.phone)}</div>
+      <div class="muted small" style="margin:4px 0 10px">${fmtW(b.from)} ${inAt(b)} → ${fmtW(b.to)} ${outAt(b)} · ${bl.nights} night${bl.nights > 1 ? 's' : ''} · ${pax(b)} · ${esc(b.guest.phone)}</div>
       <div class="row"><span class="chip ${bl.due > 0 ? 'owing' : 'paid'}">${bl.due > 0 ? `${inr(bl.due)} due` : `Paid ${inr(bl.paid)}`}</span><span class="muted small">Total ${inr(bl.total)}</span><span class="spacer"></span>${acts}<button class="btn sm" type="button" data-open="${b.id}">Details</button></div></div>`;
   }
   function blockForm(id) {
@@ -206,25 +207,26 @@ window.APP = (() => {
     const g = edit ? edit.guest : {};
     const been = edit && ['in', 'out'].includes(edit.status), dead = edit && ['cancelled', 'noshow'].includes(edit.status);
     const src = edit ? edit.source : 'Walk-in';
+    const toTime0 = edit ? (edit.status === 'out' && edit.checkedOutAt ? hm(edit.checkedOutAt) : H.timeOut(edit)) : S0.checkTime;
     open(`${head(edit ? `Change <em>${edit.ref}</em>` : `New <em>booking</em>`)}
       <div class="sb">
         <div class="sect">${I('bed')} Stay</div>
         <div class="fg">
           <label class="f s2"><span>Room type</span><select name="type">${Object.entries(S0.types).map(([k, v]) => `<option value="${k}"${k === st.type ? ' selected' : ''}>${esc(v.name)} · ${inr(v.rate)}</option>`).join('')}</select></label>
-          <label class="f"><span>Check-in <i>${T12()}</i></span><input type="date" name="from" value="${st.from}"${been ? ` max="${t}"` : ''}></label>
-          <label class="f"><span>Check-out <i>${T12()}</i></span><input type="date" name="to" value="${st.to}"></label>
-          <div class="f s4"><span>Room <i data-nights></i></span><div class="pick" data-pick></div></div>
-          <label class="f"><span>Rate a night (₹)</span><input type="number" name="rate" min="0" step="1" value="${edit ? edit.rate : S0.types[st.type].rate}"></label>
-          <label class="f"><span>Discount (₹) <i>whole stay</i></span><input type="number" name="discount" min="0" step="1" value="${edit ? edit.discount || 0 : 0}"></label>
           <label class="f"><span>Adults</span><input type="number" name="adults" min="1" max="12" value="${edit ? edit.adults : 2}"></label>
           <label class="f"><span>Children</span><input type="number" name="children" min="0" max="12" value="${edit ? edit.children : 0}"></label>
+          <label class="f"><span>Check-in date</span><input type="date" name="from" value="${st.from}"${been ? ` max="${t}"` : ''}></label>
+          <label class="f"><span>${been ? 'Arrived at' : 'Check-in time'}</span><input type="time" name="fromTime" value="${been && edit.checkedInAt ? hm(edit.checkedInAt) : edit ? H.timeIn(edit) : S0.checkTime}"></label>
+          <label class="f"><span>Check-out date</span><input type="date" name="to" value="${st.to}"></label>
+          <label class="f"><span>${edit && edit.status === 'out' ? 'Left at' : 'Check-out time'}</span><input type="time" name="toTime" value="${toTime0}"></label>
+          <div class="f s4"><span>Room <i data-nights></i></span><div class="pick" data-pick></div><div class="hint" data-tight style="color:#A35A12"></div></div>
+          <label class="f s2"><span>Rate a night (₹)</span><input type="number" name="rate" min="0" step="1" value="${edit ? edit.rate : S0.types[st.type].rate}"></label>
+          <label class="f s2"><span>Discount (₹) <i>whole stay</i></span><input type="number" name="discount" min="0" step="1" value="${edit ? edit.discount || 0 : 0}"></label>
         </div>
         <div class="panel" data-past hidden style="padding:14px;margin-top:12px">
           <p class="hint" data-pasthint style="margin:0 0 10px"></p>
           <div class="fg">
             <label class="f s2" data-pastwrap><span>The guest</span><select name="past">${edit ? '<option value="">Has not arrived, keep reserved</option>' : ''}<option value="out">Already left (checked out)</option><option value="in">Still staying (in house)</option></select></label>
-            <label class="f"><span>Arrived at</span><input type="time" name="inTime" value="${edit && edit.checkedInAt ? hm(edit.checkedInAt) : S0.checkTime}"></label>
-            <label class="f" data-outwrap><span>Left at</span><input type="time" name="outTime" value="${edit && edit.checkedOutAt ? hm(edit.checkedOutAt) : S0.checkTime}"></label>
           </div></div>
         <div class="sect">${I('user')} Guest</div>
         <div class="fg">
@@ -257,11 +259,11 @@ window.APP = (() => {
     const rateTouched = { v: !!edit };
     F('rate').addEventListener('input', () => { rateTouched.v = true; sum(); });
     const touched = {};
-    ['outTime', 'paidOn'].forEach(n => F(n) && F(n).addEventListener('input', () => { touched[n] = true; }));
+    ['toTime', 'paidOn'].forEach(n => F(n) && F(n).addEventListener('input', () => { touched[n] = true; }));
     /* a stay that began before today: has the guest left, or is he still here? */
     function past() {
       const t = today(), back = !been && !dead && st.from && st.from < t, sel = F('past');
-      $('[data-past]', sheet).hidden = !(been || back);
+      $('[data-past]', sheet).hidden = !back;
       $('[data-pastwrap]', sheet).hidden = !back;
       if (back) {
         $('option[value=out]', sel).disabled = st.to > t; $('option[value=in]', sel).disabled = st.to < t;
@@ -269,10 +271,8 @@ window.APP = (() => {
       }
       const v = been ? edit.status : back ? sel.value : '';
       st.past = back ? v : '';
-      $('[data-outwrap]', sheet).hidden = v !== 'out';
-      F('inTime').closest('label').hidden = !v;
-      if (back && v === 'out' && !touched.outTime) { const now = hm(Date.now()); F('outTime').value = st.to === t && now < SET().checkTime ? now : SET().checkTime; }
-      $('[data-pasthint]', sheet).innerHTML = been ? `${I('clock')} The real arrival${v === 'out' ? ' and leaving' : ''} time.` : `${I('clock')} <b>Back date:</b> this stay began on ${st.from ? fmtW(st.from) : ''}, before today.`;
+      if (!been && !touched.toTime) { const now = hm(Date.now()); F('toTime').value = back && v === 'out' && st.to === t && now < toTime0 ? now : toTime0; }
+      $('[data-pasthint]', sheet).innerHTML = `${I('clock')} <b>Back date:</b> this stay began on ${st.from ? fmtW(st.from) : ''}, before today. Write the real arrival${v === 'out' ? ' and leaving' : ''} time above.`;
       if (!edit) {
         $('[data-advh]', sheet).textContent = back ? 'Payment' : 'Advance'; $('[data-advl]', sheet).textContent = back ? 'Amount already paid (₹)' : 'Advance received (₹)';
         $('[data-paidon]', sheet).hidden = !back;
@@ -280,7 +280,7 @@ window.APP = (() => {
         $('[data-save="1"]', sheet).innerHTML = `${I('check')} ${back ? 'Save past stay' : 'Save booking'}`;
       }
     }
-    F('past').addEventListener('change', past);
+    F('past').addEventListener('change', () => { past(); near(); });
     function pick() {
       st.type = F('type').value; st.from = F('from').value; st.to = F('to').value;
       const ok = st.from && st.to && st.to > st.from;
@@ -298,15 +298,22 @@ window.APP = (() => {
       if (!st.roomId) { const first = $('[data-pick] input:not(:disabled):not([data-dirty-room])', sheet) || $('[data-pick] input:not(:disabled)', sheet); if (first) { first.checked = true; st.roomId = first.value; } }
       if (!rateTouched.v) F('rate').value = SET().types[st.type].rate;
       const inBtn = $('[data-save=in]', sheet); if (inBtn) inBtn.hidden = st.from !== today();
-      past(); sum();
+      past(); sum(); near();
     }
+    /* same-day changeover: say so when the two guests' times cross */
+    function near() {
+      const ok = st.roomId && st.to > st.from && !dead && !(edit && edit.status === 'out') && st.past !== 'out';
+      const w = ok ? H.tight(st.roomId, { from: st.from, to: st.to, fromTime: F('fromTime').value, toTime: F('toTime').value }, edit && edit.id) : [];
+      $('[data-tight]', sheet).innerHTML = w.map(x => `<div style="margin-top:6px">${I('alert')} ${esc(x)}</div>`).join('');
+    }
+    ['fromTime', 'toTime'].forEach(n => F(n).addEventListener('input', near));
     function sum() {
       const fake = { from: st.from, to: st.to > st.from ? st.to : addDays(st.from, 1), rate: +F('rate').value || 0, discount: +F('discount').value || 0, extras: edit ? edit.extras : [],
         payments: edit ? edit.payments : (+(F('advance') || {}).value > 0 ? [{ amt: +F('advance').value }] : []), tax: edit ? edit.tax : SET().tax };
       const bl = H.bill(fake);
       $('[data-sum]', sheet).innerHTML = moneyLines(bl, fake);
     }
-    $('[data-pick]', sheet).addEventListener('change', e => { if (e.target.name === 'room') st.roomId = e.target.value; });
+    $('[data-pick]', sheet).addEventListener('change', e => { if (e.target.name === 'room') st.roomId = e.target.value; near(); });
     ['type', 'from', 'to'].forEach(n => F(n).addEventListener('change', () => { if (n === 'from' && F('to').value <= F('from').value) F('to').value = addDays(F('from').value, 1); pick(); }));
     ['discount', 'advance'].forEach(n => F(n) && F(n).addEventListener('input', sum));
     // returning guests: fill from their last stay
@@ -330,8 +337,10 @@ window.APP = (() => {
         adults: F('adults').value, children: F('children').value, source: F('source').value, otaRef: F('otaRef').value, notes: F('notes').value,
         guest: { name: F('name').value, phone: F('phone').value, email: F('email').value, city: F('city').value, address: oneLine(F('address').value), idType: F('idType').value, idNo: F('idNo').value },
         advance: F('advance') ? F('advance').value : 0, method: F('method') ? F('method').value : '',
-        past: st.past, inTime: been || st.past ? F('inTime').value : '', outTime: (been && edit.status === 'out') || st.past === 'out' ? F('outTime').value : '', paidOn: st.past && F('paidOn') ? F('paidOn').value : '',
+        past: st.past, inTime: been || st.past ? F('fromTime').value : '', outTime: (been && edit.status === 'out') || st.past === 'out' ? F('toTime').value : '', paidOn: st.past && F('paidOn') ? F('paidOn').value : '',
       };
+      if (!been) d.fromTime = F('fromTime').value;                       // once the guest is here, the time box holds the real arrival
+      if (!(edit && edit.status === 'out')) d.toTime = F('toTime').value;
       try {
         const b = edit ? H.updateBooking(edit.id, d) : H.createBooking(d);
         close(); toast(edit ? `${b.ref} updated` : `Booked ${b.ref}: ${b.guest.name}, ${H.room(b.roomId).no}`);
@@ -373,8 +382,8 @@ window.APP = (() => {
         <div class="grid2">
           <div><div class="sect" style="margin-top:0">${I('bed')} Stay</div><dl class="kv">
             <dt>Room</dt><dd>${esc(r.no)} · ${esc(typeName(r.type))}</dd>
-            <dt>Check-in</dt><dd>${fmtL(b.from)}, ${T12()}${b.checkedInAt ? `<br><span class="muted small">Arrived ${when(b.checkedInAt)}</span>` : ''}</dd>
-            <dt>Check-out</dt><dd>${fmtL(b.to)}, ${T12()}${b.checkedOutAt ? `<br><span class="muted small">Left ${when(b.checkedOutAt)}</span>` : ''}</dd>
+            <dt>Check-in</dt><dd>${fmtL(b.from)}, ${inAt(b)}${b.checkedInAt ? `<br><span class="muted small">Arrived ${when(b.checkedInAt)}</span>` : ''}</dd>
+            <dt>Check-out</dt><dd>${fmtL(b.to)}, ${outAt(b)}${b.checkedOutAt ? `<br><span class="muted small">Left ${when(b.checkedOutAt)}</span>` : ''}</dd>
             <dt>Nights</dt><dd>${bl.nights}</dd><dt>Guests</dt><dd>${pax(b)}</dd>
             <dt>Booked through</dt><dd>${esc(b.source)}${b.otaRef ? ` · ${esc(b.otaRef)}` : ''}</dd>
             <dt>${b.back ? 'Entered on' : 'Booked on'}</dt><dd>${whenD(b.createdAt)}${b.back ? ' <span class="muted small">(back-dated)</span>' : ''}</dd>
@@ -436,7 +445,7 @@ window.APP = (() => {
     const occ = ST().bookings.find(x => x.roomId === b.roomId && x.status === 'in' && x.id !== b.id);
     open(`${head(`Check in <em>${esc(g.name)}</em>`)}
       <div class="sb">
-        <p class="muted">${esc(r.no)} · ${esc(typeName(r.type))} · ${fmtW(b.from < t ? t : b.from)} – ${fmtW(b.to)}, ${T12()} · ${b.ref}</p>
+        <p class="muted">${esc(r.no)} · ${esc(typeName(r.type))} · ${fmtW(b.from < t ? t : b.from)} – ${fmtW(b.to)}, ${outAt(b)} · ${b.ref}</p>
         ${occ ? `<p class="err">${esc(r.no)} still has ${esc(occ.guest.name)} checked in. Check them out first, or change this guest's room.</p>` : ''}
         ${b.from < t ? `<p class="hint">${I('info')} This guest was due on ${fmt(b.from)}; the stay will be charged from today. If the guest really arrived on ${fmt(b.from)}, close this, press Edit booking and choose "Still staying".</p>` : ''}
         ${H.roomState(b.roomId).key === 'cleaning' ? `<p class="hint" style="color:var(--slate)">${I('broom')} The room is marked for cleaning; checking in marks it clean.</p>` : ''}
@@ -510,14 +519,14 @@ window.APP = (() => {
       $('[data-go]', sheet).disabled = $('[data-printout]', sheet).disabled = !ok;
       if (!ok) { $('[data-hints]', sheet).textContent = ''; return; }
       bl = H.bill(prev);
-      const day = H.iso(new Date(at)), [hh, mm] = SET().checkTime.split(':').map(Number), [h, m] = hm(at).split(':').map(Number);
+      const day = H.iso(new Date(at)), [hh, mm] = H.timeOut(b).split(':').map(Number), [h, m] = hm(at).split(':').map(Number);
       const late = day >= b.to && h * 60 + m > hh * 60 + mm + (+SET().graceMin || 0);
       $('[data-stay]', sheet).textContent = `${r.no} · ${fmtW(b.from)} – ${fmtW(prev.to)} · ${nightsText(bl.nights)} · ${b.ref}`;
       $('[data-hints]', sheet).innerHTML = `
         ${prev.to < b.to ? `<p class="hint" style="color:#A35A12">${I('info')} Leaving early: booked till ${fmt(b.to)}; the bill is for ${nightsText(bl.nights)}.</p>` : ''}
         ${prev.to > b.to ? `<p class="hint" style="color:#A35A12">${I('info')} Stayed past the booking (till ${fmt(b.to)}); the bill is now for ${nightsText(bl.nights)}. If the guest left earlier, correct the date above.</p>` : ''}
         ${bl.due < 0 ? `<p class="hint" style="color:var(--leaf)">${I('info')} The guest has paid ${inr(-bl.due)} more than the bill. Give it back, then record it with Refund on the booking.</p>` : ''}
-        ${late ? `<p class="hint" style="color:var(--red)">${I('clock')} Past the ${T12()} check-out. Add a late check-out charge below if your policy has one.</p>` : ''}`;
+        ${late ? `<p class="hint" style="color:var(--red)">${I('clock')} Past the ${outAt(b)} check-out. Add a late check-out charge below if your policy has one.</p>` : ''}`;
       $('[data-sum]', sheet).innerHTML = moneyLines(bl, prev);
       if (!payTouched) F('pay').value = Math.max(0, bl.due);
     }
@@ -591,7 +600,7 @@ window.APP = (() => {
       <div class="inv-h"><img src="img/elementa-logo.png" alt="Elementa Farms"><div class="addr"><b>${esc(h.name)}</b><br>${esc(h.address)}<br>${esc(h.phone)} · ${esc(h.email)}${h.gstin ? `<br>GSTIN ${esc(h.gstin)}` : ''}</div></div>
       <h1>${title}</h1><div>No. <b>${b.ref}</b> · Date ${whenD(b.checkedOutAt || Date.now())}</div>
       <div class="meta"><div><b>Guest</b><br>${esc(g.name)}<br>${esc(g.phone)}${g.email ? '<br>' + esc(g.email) : ''}${g.address ? '<br>' + esc(g.address) : ''}${g.city && !(g.address || '').toLowerCase().includes(g.city.toLowerCase()) ? '<br>' + esc(g.city) : ''}${g.idNo ? `<br>${esc(g.idType || 'ID')}: ${esc(g.idNo)}` : ''}</div>
-        <div><b>Stay</b><br>Room ${esc(r.no)} · ${esc(typeName(r.type))}<br>Check-in ${fmtL(b.from)}, ${T12()}<br>Check-out ${b.checkedOutAt ? `${fmtL(H.iso(new Date(b.checkedOutAt)))}, ${H.time12(hm(b.checkedOutAt))}` : `${fmtL(b.to)}, ${T12()}`}<br>${bl.nights} night${bl.nights > 1 ? 's' : ''} · ${pax(b)}</div></div>
+        <div><b>Stay</b><br>Room ${esc(r.no)} · ${esc(typeName(r.type))}<br>Check-in ${fmtL(b.from)}, ${inAt(b)}<br>Check-out ${b.checkedOutAt ? `${fmtL(H.iso(new Date(b.checkedOutAt)))}, ${H.time12(hm(b.checkedOutAt))}` : `${fmtL(b.to)}, ${outAt(b)}`}<br>${bl.nights} night${bl.nights > 1 ? 's' : ''} · ${pax(b)}</div></div>
       <table><thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>
         <tr><td>Room charges · ${esc(typeName(r.type))} (${fmt(b.from)} – ${fmt(b.to)})</td><td class="r">${bl.nights}</td><td class="r">${inr(b.rate)}</td><td class="r">${inr(bl.room)}</td></tr>
         ${(b.extras || []).map(x => `<tr><td>${esc(x.t)} <span style="color:#8a7d73">(${whenD(x.at)})</span></td><td class="r">1</td><td class="r">${inr(x.amt)}</td><td class="r">${inr(x.amt)}</td></tr>`).join('')}
@@ -602,14 +611,14 @@ window.APP = (() => {
         ${(b.payments || []).map(p => `<tr><td>${when(p.at)}</td><td>${esc(p.method)}</td><td>${esc(p.note || '')}</td><td class="r">${p.amt < 0 ? '−' + inr(-p.amt) : inr(p.amt)}</td></tr>`).join('') || '<tr><td colspan="4">No payments yet</td></tr>'}
         <tr class="tot"><td colspan="3">Total paid</td><td class="r">${inr(bl.paid)}</td></tr>
         <tr class="tot"><td colspan="3">${bl.due > 0 ? 'Balance due' : bl.due < 0 ? 'To refund' : 'Balance'}</td><td class="r">${bl.due === 0 ? 'Paid in full' : inr(Math.abs(bl.due))}</td></tr></tbody></table>
-      <div class="foot">Thank you for staying with us. Check-in and check-out ${T12()}.<br>${esc(h.name)} · ${esc(h.phone)} · elementafarms.com</div></div>`;
+      <div class="foot">Thank you for staying with us. Usual check-in and check-out ${T12()}.<br>${esc(h.name)} · ${esc(h.phone)} · elementafarms.com</div></div>`;
     setTimeout(() => window.print(), 60);
   }
   function whatsapp(id) {
     const b = H.booking(id), r = H.room(b.roomId), bl = H.bill(b), h = SET().hotel;
     const lines = b.status === 'reserved' ? [
       `Hello ${b.guest.name}, your stay at ${h.name} is confirmed.`, ``, `Booking: ${b.ref}`, `Room: ${typeName(r.type)} (${r.no})`,
-      `Check-in: ${fmtW(b.from)}, ${T12()}`, `Check-out: ${fmtW(b.to)}, ${T12()}`, `${bl.nights} night${bl.nights > 1 ? 's' : ''} · ${pax(b)}`,
+      `Check-in: ${fmtW(b.from)}, ${inAt(b)}`, `Check-out: ${fmtW(b.to)}, ${outAt(b)}`, `${bl.nights} night${bl.nights > 1 ? 's' : ''} · ${pax(b)}`,
       `Total: ${inr(bl.total)}${bl.taxMode === 'none' ? '' : ` (including ${bl.taxRate}% GST)`}`, bl.paid ? `Advance received: ${inr(bl.paid)}` : '', bl.due > 0 ? `Balance at check-in: ${inr(bl.due)}` : 'Fully paid',
       ``, `Please carry a photo ID. Reception: ${h.phone}`, `Location: Murthal Road, Sonipat · elementafarms.com`,
     ] : [
@@ -636,7 +645,7 @@ window.APP = (() => {
         const bars = H.forRoom(r.id).filter(b => ['reserved', 'in', 'out'].includes(b.status) && b.from < end && b.to > calStart).map(b => {
           const s = b.from < calStart ? calStart : b.from, e = b.to > end ? end : b.to;
           const c0 = nights(calStart, s) + 2, span = Math.max(1, nights(s, e)), bl = H.bill(b);
-          return `<button class="bar ${b.status}${b.from < calStart ? ' cut-l' : ''}${b.to > end ? ' cut-r' : ''}" type="button" data-open="${b.id}" style="grid-row:1;grid-column:${c0} / span ${span}" title="${esc(b.guest.name)} · ${fmt(b.from)} – ${fmt(b.to)} · ${H.STATUS[b.status]}${bl.due > 0 ? ' · ' + inr(bl.due) + ' due' : ''}"><b>${esc(b.guest.name)}</b><small>${H.STATUS[b.status]}${span > 1 ? ' · ' + pax(b) : ''}</small></button>`;
+          return `<button class="bar ${b.status}${b.from < calStart ? ' cut-l' : ''}${b.to > end ? ' cut-r' : ''}" type="button" data-open="${b.id}" style="grid-row:1;grid-column:${c0} / span ${span}" title="${esc(b.guest.name)} · ${fmt(b.from)}, ${inAt(b)} – ${fmt(b.to)}, ${outAt(b)} · ${H.STATUS[b.status]}${bl.due > 0 ? ' · ' + inr(bl.due) + ' due' : ''}"><b>${esc(b.guest.name)}</b><small>${H.STATUS[b.status]}${span > 1 ? ' · ' + pax(b) : ''}</small></button>`;
         }).join('');
         const bl = (ST().house[r.id] || {}).block;
         const blk = bl && bl.from < end && addDays(bl.to, 1) > calStart ? (() => { const s = bl.from < calStart ? calStart : bl.from, e = addDays(bl.to, 1) > end ? end : addDays(bl.to, 1); return `<button class="bar blk" type="button" data-roompanel="${r.id}" style="grid-row:1;grid-column:${nights(calStart, s) + 2} / span ${Math.max(1, nights(s, e))}"><b>Blocked</b><small>${esc(bl.reason || '')}</small></button>`; })() : '';
@@ -645,7 +654,7 @@ window.APP = (() => {
     }).join('');
     $('#view').innerHTML = `
       <div class="page-head"><div><div class="kicker">${I('cal')} Calendar</div><h1>Who is in <em>which room</em></h1>
-        <div class="sub">Each bar is a stay from ${T12()} on arrival day to ${T12()} on departure day. Click an empty square to book it, past dates too.</div></div>
+        <div class="sub">Each bar is a stay from arrival day to departure day. Click an empty square to book it, past dates too.</div></div>
         <div class="row"><div class="seg"><button type="button" data-caldays="14" class="${calDays === 14 ? 'on' : ''}">2 weeks</button><button type="button" data-caldays="31" class="${calDays === 31 ? 'on' : ''}">Month</button></div>
           <button class="icon-btn" type="button" data-calmove="-7" aria-label="Earlier">${I('left')}</button><button class="btn sm" type="button" data-calmove="0">Today</button><input class="btn sm" type="date" value="${calStart}" data-pickcal aria-label="Show the calendar from a date" style="padding:0 10px"><button class="icon-btn" type="button" data-calmove="7" aria-label="Later">${I('right')}</button></div></div>
       <div class="legend"><span class="chip reserved">Reserved</span><span class="chip in">In house</span><span class="chip out">Checked out</span><span class="chip blocked">Blocked</span></div>
@@ -776,7 +785,7 @@ window.APP = (() => {
         <div class="panel"><div class="panel-head"><h2>Rates &amp; times</h2></div>
           <div class="fg" style="grid-template-columns:1fr 1fr">
             ${Object.entries(S0.types).map(([k, v]) => `<label class="f"><span>${esc(v.name)} · ₹ a night</span><input type="number" data-rate="${k}" value="${v.rate}" min="0"></label>`).join('')}
-            <label class="f"><span>Check-in &amp; check-out time</span><input type="time" data-set="checkTime" value="${S0.checkTime}"></label>
+            <label class="f"><span>Usual check-in &amp; check-out time</span><input type="time" data-set="checkTime" value="${S0.checkTime}"></label>
             <label class="f"><span>Late after (minutes)</span><input type="number" data-set="graceMin" value="${S0.graceMin}" min="0"></label>
             <label class="f"><span>GST on bills</span><select data-tax="mode"><option value="none"${S0.tax.mode === 'none' ? ' selected' : ''}>Not shown</option><option value="included"${S0.tax.mode === 'included' ? ' selected' : ''}>Included in the rate</option><option value="extra"${S0.tax.mode === 'extra' ? ' selected' : ''}>Added on top</option></select></label>
             <label class="f"><span>GST rate (%)</span><input type="number" data-tax="rate" value="${S0.tax.rate}" min="0" step="0.5"></label>

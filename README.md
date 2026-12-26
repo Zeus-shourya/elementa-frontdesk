@@ -1,7 +1,7 @@
 # Elementa Farms · Front Desk
 
 Reception system for Elementa Farms' 12 rooms (2 Super Deluxe with jacuzzi, 10 Deluxe).
-Check-in and check-out are both at 11 AM (changeable in Settings).
+The usual check-in and check-out time is 11 AM (changeable in Settings). Every booking can have its own times.
 
 Live at https://zeus-shourya.github.io/elementa-frontdesk/ (repo Zeus-shourya/elementa-frontdesk, Pages from main /docs).
 
@@ -17,7 +17,7 @@ Live at https://zeus-shourya.github.io/elementa-frontdesk/ (repo Zeus-shourya/el
 
 | Screen | |
 |---|---|
-| Rooms | One box per room, coloured by status: Free, Arriving, In house, Leaving today, Late check-out (red, 30 min after 11 AM), Cleaning, Blocked. Side lists: arrivals, departures, guests who did not arrive, rooms to clean. Any date can be viewed. |
+| Rooms | One box per room, coloured by status: Free, Arriving, In house, Leaving today, Late check-out (red, 30 min after the booking's check-out time), Cleaning, Blocked. Side lists: arrivals, departures, guests who did not arrive, rooms to clean. Any date can be viewed. |
 | Calendar | Rooms down the side, 2 weeks or a month across; each stay is a bar. Click an empty square to book it. |
 | Bookings | Search by name, mobile, room, booking ID or ID number; filters for upcoming, arriving today, in house, balance due, checked out, cancelled. |
 | Guests | Every guest grouped by mobile number: details, address, ID proof, stays, nights, money paid, balance. Returning guests are filled in automatically when their number is typed. |
@@ -33,6 +33,7 @@ sent on WhatsApp from the booking.
 
 - A room can't be booked twice for the same night, or while it is blocked.
 - A stay from 19 Dec to 21 Dec is 2 nights (19 Dec 11 AM to 21 Dec 11 AM).
+- New booking has a check-in time and a check-out time beside the dates, filled with the usual time. They show on the room boxes, arrivals, calendar, bill, WhatsApp message and Excel. They do not change the price: nights are counted by date. If a guest arrives before the previous one leaves the same room, the form warns but still saves.
 - Prices include 5% GST: the bill total is the price itself and shows the GST inside it (Settings > GST). Bills already closed keep the GST they were given with.
 - The check-out date and time can be edited while checking out, and later with "Edit check-out time" on the booking. The nights billed follow the check-out date, at least one; it can't be in the future or before check-in.
 - Arriving a day late: the stay is charged from the day of check-in.
